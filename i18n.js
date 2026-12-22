@@ -72,6 +72,8 @@ r6:['Raketalar: kvadrat 2×2, chiziq 4 katak, kesma 5 katak (1 tadan).','Рак�
 r7:['Qalqon tanlangan kemaga tegadigan keyingi zarbani qaytaradi.','Щит отражает следующий удар по выбранному кораблю.','Shield blocks the next hit on the chosen ship.'],
 cond:['Yangi shart!','Новое условие!','New condition!'],
 ok:['Tushunarli','Понятно','Got it'],
+fire:['Otish','Огонь','Fire'],
+aimHint:["Katakni bosing: qamrov ko'rinadi",'Нажмите клетку, чтобы увидеть зону','Tap a cell to preview the area'],
 win:["G'alaba!",'Победа!','Victory!'],
 lose:["O'yin tugadi",'Игра окончена','Game over'],
 leaders:['Yetakchilar','Лидеры','Leaders'],
