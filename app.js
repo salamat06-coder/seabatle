@@ -312,13 +312,13 @@ function botMove() {
   const near = free.filter(i => [i - 10, i + 10, i % 10 ? i - 1 : -1, i % 10 < 9 ? i + 1 : -1].some(j => marks[j] === 'hit'));
   const cell = pickOne(found.length ? found : near.length ? near : free);
   const weapons = E.ROCKETS.filter(t => E.allowed(game, bot, t));
-  const type = weapons.length && (E.ruleKey(game) === 'rockets' || Math.random() < .08) ? pickOne(weapons) : 'shot';
+  const type = weapons.length && (!E.allowed(game, bot, 'shot') || Math.random() < .08) ? pickOne(weapons) : 'shot';
   fire({ from: bot, to, type, cell, v: Math.random() < .5, id: now() + Math.random() });
 }
 
 /* ---------- zarba ---------- */
 function fire(shot) {
-  if (E.ruleKey(game) === 'storm' && shot.type === 'shot' && Math.random() < .4) {
+  if (shot.type === 'shot' && Math.random() < (E.rule(game).drift || 0)) {
     const marks = (game.marks || {})[shot.to] || {};
     const near = E.around(shot.cell).filter(i => i !== shot.cell && !E.fired(marks[i]));
     if (near.length) { shot.cell = pickOne(near); shot.drift = true; }
@@ -367,7 +367,8 @@ async function answer() {                        // o'zimga otilgan zarbani faqa
 /* Josuslik: har bir flotdan bitta katak oshkor bo'ladi */
 function spy() {
   const r = game.rule;
-  if (game.status !== 'playing' || E.ruleKey(game) !== 'spy') return;
+  const count = E.rule(game).spy;
+  if (game.status !== 'playing' || !count) return;
   const owners = solo ? game.order : [user.uid];
   for (const u of owners) {
     const b = !solo || u === 'me' ? board : solo.boards[u];
@@ -376,9 +377,10 @@ function spy() {
     const marks = (game.marks || {})[u] || {};
     const cells = b.items.filter(s => s.t !== 'mine').flatMap(s => s.cells).filter(i => !marks[i]);
     if (!cells.length) continue;
-    const cell = pickOne(cells);
+    const found = {};
+    for (let n = 0; n < count && cells.length; n++) found[cells.splice(Math.floor(Math.random() * cells.length), 1)[0]] = 'found';
     saveBoard();
-    change(v => { v.marks = v.marks || {}; v.marks[u] = Object.assign({}, v.marks[u], { [cell]: 'found' }); });
+    change(v => { v.marks = v.marks || {}; v.marks[u] = Object.assign({}, v.marks[u], found); });
   }
 }
 
@@ -390,7 +392,7 @@ function announce() {
   if (e.type === 'radar') { toast(mine ? T('foundMsg', e.found) : `${who} ${T('scanned')}`); return; }
   const sunk = e.sunk ? e.sunk.split(',').map(Number) : [];
   const [sound, text] = sunk.length ? ['sunk', T('sunkMsg', sunk.map(pieceName).join(', '))] : e.boom ? ['hit', T('boomMsg')]
-    : e.hit ? ['hit', T(mine && E.ruleKey(game) !== 'double' ? 'hit' : 'hitO')] : e.shielded ? ['radar', T('shieldMsg')] : ['miss', T('miss')];
+    : e.hit ? ['hit', T(mine && !E.rule(game).shots && E.rule(game).again !== false ? 'hit' : 'hitO')] : e.shielded ? ['radar', T('shieldMsg')] : ['miss', T('miss')];
   play(sound); toast(`${who} → ${where}: ${text}${e.drift ? ' · ' + T('drift') : ''}`);
   if (e.to === me() && (e.hit || e.boom)) { app.classList.add('shake'); setTimeout(() => app.classList.remove('shake'), 450); if (navigator.vibrate) try { navigator.vibrate(200); } catch {} }
 }
@@ -398,9 +400,13 @@ function announceRule() {
   const key = E.ruleKey(game);
   if (game.status !== 'playing' || !key || game.rule.id === lastRule) return;
   lastRule = game.rule.id; tool = 'shot'; play('rule');
-  modal([el('h2', {}, '⚠ ' + T('cond')), el('b', {}, ICON[key]), el('h2', {}, T('c_' + key)), el('p', {}, T('d_' + key))], 'alert', 5000);
+  modal(ruleCard(key, true), 'alert', 6000);
 }
-const ICON = { rockets: '🚀', double: '✌️', radar: '📡', spy: '🕵️', storm: '🌪️', plain: '🔒', gift: '🎁' };
+const ruleInfo = key => ({ icon: RULES.RULEBOOK[key].icon, name: RULES.RULEBOOK[key].name[lang], text: RULES.describe(key, lang) });
+function ruleCard(key, isNew) {
+  const r = ruleInfo(key);
+  return [isNew && el('h2', {}, '⚠ ' + T('cond')), el('b', {}, r.icon), el('h2', {}, r.name), el('p', {}, r.text)];
+}
 
 function onChange() {
   announce(); announceRule();
@@ -537,7 +543,7 @@ function render() {
   if (mine && !E.allowed(game, uid, tool)) tool = ['shot', ...E.ROCKETS].find(t => E.allowed(game, uid, t)) || 'shot';
   const small = u => el('div', { class: 'panel side' }, el('h3', {}, ava(game.players[u].avatar), ' ' + game.players[u].name), grid({ marks: marks[u], wrecks: wrecks[u], fresh: fresh(u) }));
   show(playersRow(), timerBar(),
-    key && el('button', { class: 'ruletag', onclick: () => modal([el('b', {}, ICON[key]), el('h2', {}, T('c_' + key)), el('p', {}, T('d_' + key))], 'alert') }, `${ICON[key]} ${T('c_' + key)}`),
+    key && el('button', { class: 'ruletag', onclick: () => modal(ruleCard(key), 'alert') }, `${ruleInfo(key).icon} ${ruleInfo(key).name}`),
     el('h2', {}, !self.alive ? T('watch') : mine ? (game.pending ? T('flying') : '🎯 ' + T('aim', game.players[to].name)) : T('thinking', game.players[game.turn].name)),
     el('div', { class: 'arena' },
       to && el('div', { class: 'panel' }, el('h3', {}, ava(game.players[to].avatar), ' ' + game.players[to].name), grid({ marks: marks[to], wrecks: wrecks[to], onCell: onTarget, fresh: fresh(to) }),
@@ -551,7 +557,7 @@ function render() {
 let lastTick = 0;
 setInterval(() => {
   if (!game || !['placing', 'playing'].includes(game.status)) return;
-  const total = game.status === 'placing' ? PLACE : TURN, left = Math.max(0, game.deadline - now());
+  const total = game.status === 'placing' ? PLACE : E.turnTime(game, TURN), left = Math.max(0, game.deadline - now());
   const bar = document.getElementById('timer');
   if (bar) { bar.firstChild.style.width = Math.min(100, left / total / 10) + '%'; bar.classList.toggle('low', left < 8000); }
   const sec = Math.ceil(left / 1000), uid = me();
