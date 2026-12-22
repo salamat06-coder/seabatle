@@ -1,5 +1,4 @@
-
-  const firebaseConfig = {
+window.FIREBASE_CONFIG = {
     apiKey: "AIzaSyBF4Yh8mCgkfZE7c39ehiWNCFH4fH3OEoI",
     authDomain: "sea-battle-d9627.firebaseapp.com",
     databaseURL: "https://sea-battle-d9627-default-rtdb.europe-west1.firebasedatabase.app",
