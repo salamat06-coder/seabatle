@@ -1,116 +1,131 @@
-/* O'yin qoidalari (brauzer va node uchun umumiy) */
+/* O'yin qoidalari (brauzer va node uchun) */
 (function (g) {
-  const N = 10, LETTERS = 'ABCDEFGHIJ';
-  const PIECES = [
-    { t: 'ship', n: 4 }, { t: 'ship', n: 3 }, { t: 'ship', n: 3 },
-    { t: 'ship', n: 2 }, { t: 'ship', n: 2 }, { t: 'ship', n: 2 },
-    { t: 'ship', n: 1 }, { t: 'ship', n: 1 }, { t: 'ship', n: 1 }, { t: 'ship', n: 1 },
-    { t: 'plane', n: 5 }, { t: 'mine', n: 1 }, { t: 'mine', n: 1 }
-  ];
-  const rc = i => [Math.floor(i / N), i % N];
-  const id = (r, c) => r * N + c;
-  const inside = (r, c) => r >= 0 && r < N && c >= 0 && c < N;
-  const name = i => LETTERS[i % N] + (Math.floor(i / N) + 1);
+  const PIECES = [['ship', 4], ['ship', 3], ['ship', 3], ['ship', 2], ['ship', 2], ['ship', 1], ['ship', 1], ['plane', 5], ['mine', 1]]
+    .map(([t, n]) => ({ t, n }));
+  const RULES = ['rockets', 'double', 'radar', 'spy', 'storm', 'plain', 'gift'];
+  const ROCKETS = ['square', 'line', 'cross'];
+  const LETTERS = 'ABCDEFGHIJ';
+  const rc = i => [Math.floor(i / 10), i % 10];
+  const inside = (r, c) => r >= 0 && r < 10 && c >= 0 && c < 10;
+  const list = pts => pts.filter(p => inside(...p)).map(([r, c]) => r * 10 + c);
+  const name = i => LETTERS[i % 10] + (Math.floor(i / 10) + 1);
+  const hash = n => { let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); return (x ^ (x >>> 16)) >>> 0; };
 
-  /* Bo'lak egallaydigan kataklar; maydondan chiqsa null. Samolyot "+" shaklida, markazi cells[0]. */
+  /* Samolyot "+" shaklida, markazi cells[0] */
   function shape(piece, start, vertical) {
     const [r, c] = rc(start);
-    const offs = piece.t === 'plane'
-      ? [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]]
-      : Array.from({ length: piece.n }, (_, k) => vertical ? [k, 0] : [0, k]);
-    const out = [];
-    for (const [a, b] of offs) {
-      if (!inside(r + a, c + b)) return null;
-      out.push(id(r + a, c + b));
-    }
-    return out;
+    const pts = piece.t === 'plane' ? [[r, c], [r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]]
+      : Array.from({ length: piece.n }, (_, k) => vertical ? [r + k, c] : [r, c + k]);
+    return pts.every(p => inside(...p)) ? list(pts) : null;
   }
   function around(i) {
-    const [r, c] = rc(i), out = [];
-    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++)
-      if (inside(r + a, c + b)) out.push(id(r + a, c + b));
-    return out;
+    const [r, c] = rc(i), pts = [];
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) pts.push([r + a, c + b]);
+    return list(pts);
   }
-  /* Bo'laklar bir-biriga (burchagi bilan ham) tegmasligi kerak */
   function fits(items, cells) {
     const busy = new Set(items.flatMap(s => s.cells));
     return !!cells && cells.every(i => around(i).every(j => !busy.has(j)));
   }
   function randomBoard(rnd = Math.random) {
-    const order = [10, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12];
     for (;;) {
       const items = [];
-      for (const k of order) {
-        const p = PIECES[k];
-        for (let n = 0; n < 300; n++) {
-          const cells = shape(p, Math.floor(rnd() * 100), rnd() < .5);
-          if (fits(items, cells)) { items.push({ t: p.t, k, cells }); break; }
+      for (const k of [7, 0, 1, 2, 3, 4, 5, 6, 8]) {
+        for (let n = 0; n < 200; n++) {
+          const cells = shape(PIECES[k], Math.floor(rnd() * 100), rnd() < .5);
+          if (fits(items, cells)) { items.push({ t: PIECES[k].t, k, cells }); break; }
         }
       }
-      if (items.length === PIECES.length) return { items, hits: {}, shield: false };
+      if (items.length === PIECES.length) return { items, hits: {} };
     }
   }
-  const sunk = (board, s) => s.cells.every(i => board.hits[i]);
-  const dead = board => board.items.filter(s => s.t !== 'mine').every(s => sunk(board, s));
-
-  function area(cell, size) {
-    const [r, c] = rc(cell), out = [];
-    if (size === 2) {
-      const r0 = Math.min(r, N - 2), c0 = Math.min(c, N - 2);
-      for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) out.push(id(r0 + a, c0 + b));
-      return out;
+  function area(shot) {
+    const [r, c] = rc(shot.cell);
+    if (shot.type === 'radar') return around(shot.cell);
+    if (shot.type === 'square') { const a = Math.min(r, 8), b = Math.min(c, 8); return list([[a, b], [a, b + 1], [a + 1, b], [a + 1, b + 1]]); }
+    if (shot.type === 'line') {
+      const a = shot.v ? Math.min(r, 6) : r, b = shot.v ? c : Math.min(c, 6);
+      return list([0, 1, 2, 3].map(k => shot.v ? [a + k, b] : [a, b + k]));
     }
-    return around(cell);
+    if (shot.type === 'cross') return list([[r, c], [r - 1, c - 1], [r - 1, c + 1], [r + 1, c - 1], [r + 1, c + 1]]);
+    return [shot.cell];
   }
+  const fired = m => m && m !== 'found';
+  const dead = b => b.items.filter(s => s.t !== 'mine').every(s => s.cells.every(i => b.hits[i]));
 
-  /* Zarbani himoyalanuvchi maydonida hisoblash. board o'zgaradi.
-     known = shu maydonda ilgari belgilangan kataklar */
+  /* Zarbani nishondagi o'yinchining maydonida hisoblaydi */
   function resolve(board, shot, known) {
     board.hits = board.hits || {};
-    const res = { marks: {}, hit: false, boom: false, shielded: false, sunk: [], radar: null };
+    const res = { marks: {}, hit: false, boom: false, shielded: false, sunk: [], wrecks: {}, found: 0, dead: false };
     if (shot.type === 'radar') {
-      res.radar = area(shot.cell, 3).some(i =>
-        !board.hits[i] && board.items.some(s => s.t !== 'mine' && s.cells.includes(i)));
+      for (const i of area(shot))
+        if (!known[i] && board.items.some(s => s.t !== 'mine' && s.cells.includes(i))) { res.marks[i] = 'found'; res.found++; }
       return res;
     }
-    const cells = shot.type === 'rocket' ? area(shot.cell, 2) : [shot.cell];
-    for (const i of cells) {
-      if (known[i] || res.marks[i]) continue;
+    let blocked = null;
+    for (const i of area(shot)) {
+      if (fired(known[i]) || fired(res.marks[i])) continue;
       const s = board.items.find(x => x.cells.includes(i));
       if (!s) { res.marks[i] = 'miss'; continue; }
       if (s.t === 'mine') { board.hits[i] = 1; res.marks[i] = 'boom'; res.boom = true; continue; }
-      if (board.shield) { board.shield = false; res.shielded = true; continue; }
+      if (s === blocked) continue;
+      if (board.shield === s.k) { board.shield = null; blocked = s; res.shielded = true; continue; }
       board.hits[i] = 1; res.hit = true; res.marks[i] = 'hit';
       if (s.t === 'plane' && i === s.cells[0]) s.cells.forEach(j => board.hits[j] = 1);
-      if (sunk(board, s)) {
-        res.sunk.push(s.t === 'plane' ? 'plane' : s.cells.length);
+      if (s.cells.every(j => board.hits[j])) {
+        res.sunk.push(s.k); res.wrecks[s.k] = s.cells.slice();
         s.cells.forEach(j => res.marks[j] = 'sunk');
-        s.cells.forEach(j => around(j).forEach(m => {
-          if (!known[m] && !res.marks[m]) res.marks[m] = 'miss';
-        }));
+        s.cells.forEach(j => around(j).forEach(m => { if (!known[m] && !res.marks[m]) res.marks[m] = 'miss'; }));
       }
     }
     res.dead = dead(board);
     return res;
   }
 
-  /* Aylana: har kim o'zidan keyingi tirik o'yinchiga otadi */
-  function nextAlive(order, players, uid) {
-    const at = order.indexOf(uid);
-    for (let k = 1; k <= order.length; k++) {
-      const u = order[(at + k) % order.length];
-      if (players[u] && players[u].alive) return u;
+  const enemies = (game, a, b) => a !== b && (!game.teams || game.order.indexOf(a) % 2 !== game.order.indexOf(b) % 2);
+  function after(game, uid, ok) {
+    const at = game.order.indexOf(uid);
+    for (let k = 1; k <= game.order.length; k++) {
+      const u = game.order[(at + k) % game.order.length];
+      if (game.players[u] && game.players[u].alive && ok(u)) return u;
     }
     return uid;
   }
-  /* Navbatni o'tkazish; minaga tushgan o'yinchi bir marta o'tkazib yuboriladi */
-  function advance(game, now, seconds) {
-    let u = nextAlive(game.order, game.players, game.turn);
-    for (let k = 0; k < 8 && game.players[u].skip; k++) {
-      game.players[u].skip = false;
-      u = nextAlive(game.order, game.players, u);
+  /* Aylana: har kim o'zidan keyingi tirik raqibga otadi */
+  const target = (game, uid) => after(game, uid, u => enemies(game, uid, u));
+  const rockets = p => ROCKETS.reduce((n, k) => n + (p.inv[k] || 0), 0);
+  const inventory = () => ({ radar: 2, square: 1, line: 1, cross: 1, shield: 1 });
+
+  function newRule(game) {
+    let i = hash((game.seed || 1) + game.turnNo) % RULES.length;
+    if (game.rule && RULES[i] === game.rule.key) i = (i + 1) % RULES.length;
+    game.rule = { key: RULES[i], id: game.turnNo + 1 };
+    for (const u of game.order) {
+      const p = game.players[u];
+      if (!p || !p.alive) continue;
+      if (game.rule.key === 'radar') p.inv.radar = 5;
+      if (game.rule.key === 'gift') { const k = ROCKETS[hash(game.turnNo + game.order.indexOf(u)) % 3]; p.inv[k] = (p.inv[k] || 0) + 1; }
     }
-    game.turn = u; game.deadline = now + seconds * 1000;
+  }
+  const ruleKey = game => game.mode === 'random' && game.rule ? game.rule.key : null;
+  function start(game, now, seconds) {
+    game.status = 'playing'; game.turnNo = 0; game.shots = 0; game.rule = null;
+    game.turn = game.order.find(u => game.players[u].alive);
+    if (game.mode === 'random') newRule(game);
+    game.deadline = now + seconds * 1000;
+    if (ruleKey(game) === 'rockets' && !rockets(game.players[game.turn])) advance(game, now, seconds);
+  }
+  function advance(game, now, seconds) {
+    for (let k = 0; k < 40; k++) {
+      game.turn = after(game, game.turn, () => true);
+      game.turnNo = (game.turnNo || 0) + 1; game.shots = 0;
+      if (game.mode === 'random' && game.turnNo % 3 === 0) newRule(game);
+      const p = game.players[game.turn];
+      if (p.skip) { p.skip = false; continue; }
+      if (ruleKey(game) === 'rockets' && !rockets(p)) continue;
+      break;
+    }
+    game.deadline = now + seconds * 1000;
   }
   function eliminate(game, uid, now, seconds) {
     const p = game.players[uid];
@@ -119,30 +134,59 @@
     p.alive = false;
     game.out = (game.out || []).concat(uid);
     const alive = game.order.filter(u => game.players[u] && game.players[u].alive);
-    if (alive.length <= 1) { game.status = 'over'; game.winner = alive[0] || uid; game.pending = null; return; }
-    if (wasTurn) { game.pending = null; advance(game, now, seconds); }
+    const done = alive.length <= 1 || (game.teams && alive.every(u => !enemies(game, u, alive[0])));
+    if (done) {
+      game.status = 'over'; game.pending = null;
+      const w = alive[0] || uid;
+      game.winners = game.teams ? game.order.filter(u => game.players[u] && !enemies(game, u, w) || u === w) : [w];
+      return;
+    }
+    if (wasTurn && game.status === 'playing') { game.pending = null; advance(game, now, seconds); }
   }
-  /* Natijani o'yin holatiga yozish (onlayn va kompyuter rejimida bir xil) */
+  function spend(game, shot) {
+    const p = game.players[shot.from];
+    if (shot.type !== 'shot') p.inv[shot.type] = Math.max(0, (p.inv[shot.type] || 0) - 1);
+    p.idle = 0;
+  }
+  function allowed(game, uid, type) {
+    const key = ruleKey(game), p = game.players[uid];
+    if (type !== 'shot' && !(p.inv[type] > 0)) return false;
+    if (key === 'rockets') return ROCKETS.includes(type) || type === 'shield';
+    if (key === 'plain') return type === 'shot';
+    return true;
+  }
   function apply(game, shot, res, now, seconds) {
-    const from = game.players[shot.from], to = game.players[shot.to];
+    const from = game.players[shot.from];
     game.marks = game.marks || {};
     game.marks[shot.to] = Object.assign({}, game.marks[shot.to], res.marks);
+    game.wrecks = game.wrecks || {};
+    if (res.sunk.length) game.wrecks[shot.to] = Object.assign({}, game.wrecks[shot.to], res.wrecks);
     game.pending = null;
-    game.event = { id: shot.id, from: shot.from, to: shot.to, type: shot.type, cell: shot.cell,
-      hit: res.hit, boom: res.boom, shielded: res.shielded, sunk: res.sunk.join(','), radar: res.radar };
+    game.event = { id: shot.id, from: shot.from, to: shot.to, type: shot.type, cell: shot.cell, cells: Object.keys(res.marks).join(','),
+      hit: res.hit, boom: res.boom, shielded: res.shielded, sunk: res.sunk.join(','), found: res.found, drift: !!shot.drift };
     if (shot.type === 'radar') { game.deadline = now + seconds * 1000; return; }
+    from.shots = (from.shots || 0) + 1;
+    if (res.hit) from.hits = (from.hits || 0) + 1;
     from.sunk = (from.sunk || 0) + res.sunk.length;
+    game.shots = (game.shots || 0) + 1;
     if (res.boom) from.skip = true;
-    if (res.dead) eliminate(game, to === from ? shot.from : shot.to, now, seconds);
+    if (res.dead) eliminate(game, shot.to, now, seconds);
     if (game.status === 'over') return;
-    if (res.hit && !res.boom) game.deadline = now + seconds * 1000;
+    let again = res.hit && !res.boom;
+    if (ruleKey(game) === 'double') again = game.shots < 2 && !res.boom;
+    if (ruleKey(game) === 'rockets' && !rockets(from)) again = false;
+    if (again) game.deadline = now + seconds * 1000;
     else advance(game, now, seconds);
   }
   function points(game, uid) {
-    const all = (game.out || []).concat(game.winner);
-    const place = all.length - all.lastIndexOf(uid);
-    return ([100, 50, 25, 10][place - 1] || 10) + 5 * ((game.players[uid] || {}).sunk || 0);
+    const bonus = 5 * ((game.players[uid] || {}).sunk || 0);
+    const win = (game.winners || []).includes(uid);
+    if (game.teams) return (win ? 80 : 20) + bonus;
+    if (win) return 100 + bonus;
+    const all = (game.out || []), place = all.length - all.lastIndexOf(uid) + 1;
+    return ([50, 25, 10][place - 2] || 10) + bonus;
   }
-  const api = { N, LETTERS, PIECES, name, shape, fits, around, area, randomBoard, resolve, dead, nextAlive, advance, eliminate, apply, points };
+  const api = { PIECES, RULES, ROCKETS, LETTERS, name, hash, shape, around, fits, randomBoard, area, fired, resolve, enemies, target,
+    rockets, inventory, start, advance, eliminate, spend, allowed, apply, points, ruleKey };
   if (typeof module !== 'undefined') module.exports = api; else g.E = api;
 })(this);
