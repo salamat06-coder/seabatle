@@ -9,7 +9,7 @@ const store = {
 };
 let db, auth, user = null, offset = 0;
 let page = 'home', game = null, board = null, code = null, ref = null, solo = null;
-let tool = 'shot', lineV = false, sel = null, vertical = false, lastEvent = null, lastRule = null, lastTurn = null, over = false, boardUnsub = null;
+let aim = null, tool = 'shot', lineV = false, sel = null, vertical = false, lastEvent = null, lastRule = null, lastTurn = null, over = false, boardUnsub = null;
 let lang = store.get('lang') || 0, muted = !!store.get('muted');
 const blank = () => ({ name: '', avatar: { color: 0, hat: 1, face: 0 }, stats: { games: 0, wins: 0, shots: 0, hits: 0, sunk: 0 } });
 let profile = Object.assign(blank(), store.get('profile'));
@@ -247,7 +247,7 @@ async function joinRoom(c) {
   if (!r.committed || !r.snapshot.exists()) return toast(T('full'));
   enter(c);
 }
-function clearRun() { over = false; lastEvent = null; lastRule = null; lastTurn = null; sel = null; tool = 'shot'; modalBox.hidden = true; }
+function clearRun() { over = false; lastEvent = null; lastRule = null; lastTurn = null; sel = null; tool = 'shot'; aim = null; modalBox.hidden = true; }
 async function enter(c) {
   reset('room'); clearRun();
   code = c; store.set('room', c);
@@ -341,7 +341,8 @@ function onTarget(i) {
   const to = E.target(game, me());
   if (!E.allowed(game, me(), tool)) return toast(T('blocked'));
   if (tool === 'shot' && E.fired(((game.marks || {})[to] || {})[i])) return toast(T('already'));
-  const type = tool; tool = 'shot';
+  if (tool !== 'shot' && aim !== i) { aim = i; play('tick'); return render(); }      // avval ko'rsatamiz
+  const type = tool; tool = 'shot'; aim = null;
   fire({ from: me(), to, type, cell: i, v: lineV, id: now() });
 }
 function onMine(i) {
@@ -436,7 +437,7 @@ function pieceNode(s, cls) {
   const art = s.t === 'plane' ? ART.plane() : s.t === 'mine' ? ART.mine() : ART.ship(s.cells.length, h > 1);
   return el('div', { class: 'piece ' + cls, style: `grid-column:${c + 2}/span ${w};grid-row:${r + 2}/span ${h}`, html: art });
 }
-function grid({ items, wrecks, marks = {}, onCell, fresh = [], shield, selected }) {
+function grid({ items, wrecks, marks = {}, onCell, fresh = [], shield, selected, aimed = [] }) {
   const g = el('div', { class: 'board' });
   const at = (r, c) => `grid-row:${r + 1};grid-column:${c + 1}`;
   g.append(el('div', { style: at(0, 0) }));
@@ -449,6 +450,7 @@ function grid({ items, wrecks, marks = {}, onCell, fresh = [], shield, selected 
   for (const s of items || []) g.append(pieceNode(s, (shield === s.k ? 'shielded ' : '') + (selected === s.k ? 'sel' : '')));
   for (const [k, cells] of Object.entries(wrecks || {})) if (cells && !items) g.append(pieceNode({ t: E.PIECES[k].t, cells: Object.values(cells) }, 'wreck'));
   for (const [i, m] of Object.entries(marks)) if (m) g.append(el('div', { class: `fx ${m}${fresh.includes(i) ? ' new' : ''}`, style: at(Math.floor(i / 10) + 1, i % 10 + 1) }));
+  for (const i of aimed) g.append(el('div', { class: 'fx aim', style: at(Math.floor(i / 10) + 1, i % 10 + 1) }));
   return g;
 }
 
@@ -538,15 +540,19 @@ function render() {
   const fresh = u => game.event && game.event.to === u ? (game.event.cells || '').split(',') : [];
   const others = game.order.filter(u => u !== uid && u !== to);
   const weapon = (k, icon) => el('button', { class: tool === k ? 'on' : '', disabled: !mine || !E.allowed(game, uid, k),
-    onclick: () => { if (k === 'line' && tool === 'line') lineV = !lineV; tool = k; if (k === 'shield') toast(T('pickShield')); render(); } },
+    onclick: () => { if (k === 'line' && tool === 'line') lineV = !lineV; if (k !== tool) aim = null; tool = k; if (k === 'shield') toast(T('pickShield')); render(); } },
     el('b', {}, icon), `${T(k)}${k === 'shot' ? '' : ' ×' + (self.inv[k] || 0)}`);
   if (mine && !E.allowed(game, uid, tool)) tool = ['shot', ...E.ROCKETS].find(t => E.allowed(game, uid, t)) || 'shot';
+  if (!mine || tool === 'shot' || tool === 'shield') aim = null;
+  const aimed = aim == null ? [] : E.area({ type: tool, cell: aim, v: lineV });
   const small = u => el('div', { class: 'panel side' }, el('h3', {}, ava(game.players[u].avatar), ' ' + game.players[u].name), grid({ marks: marks[u], wrecks: wrecks[u], fresh: fresh(u) }));
   show(playersRow(), timerBar(),
     key && el('button', { class: 'ruletag', onclick: () => modal(ruleCard(key), 'alert') }, `${ruleInfo(key).icon} ${ruleInfo(key).name}`),
     el('h2', {}, !self.alive ? T('watch') : mine ? (game.pending ? T('flying') : '🎯 ' + T('aim', game.players[to].name)) : T('thinking', game.players[game.turn].name)),
     el('div', { class: 'arena' },
-      to && el('div', { class: 'panel' }, el('h3', {}, ava(game.players[to].avatar), ' ' + game.players[to].name), grid({ marks: marks[to], wrecks: wrecks[to], onCell: onTarget, fresh: fresh(to) }),
+      to && el('div', { class: 'panel' }, el('h3', {}, ava(game.players[to].avatar), ' ' + game.players[to].name), grid({ marks: marks[to], wrecks: wrecks[to], onCell: onTarget, fresh: fresh(to), aimed }),
+        mine && tool !== 'shot' && tool !== 'shield' && el('div', { class: 'row' }, aim == null ? el('span', { class: 'muted' }, T('aimHint'))
+          : [btn('🔥 ' + T('fire'), () => onTarget(aim), 'primary'), btn('✕', () => { aim = null; tool = 'shot'; render(); })]),
         el('div', { class: 'weapons' }, weapon('shot', '🎯'), weapon('radar', '📡'), weapon('square', '💥'), weapon('line', lineV ? '↕🚀' : '↔🚀'), weapon('cross', '✳️'), weapon('shield', '🛡'))),
       self.alive && board && el('div', { class: 'panel' + (to ? ' side' : '') }, el('h3', {}, T('myBoard')), grid({ items: board.items, marks: marks[uid], fresh: fresh(uid), shield: board.shield, onCell: onMine })),
       others.length > 0 && el('div', { class: 'others' + (others.length === 1 ? ' one' : '') }, others.map(small))),
