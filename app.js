@@ -10,6 +10,7 @@ const store = {
 let db, auth, user = null, offset = 0;
 let page = 'home', game = null, board = null, code = null, ref = null, solo = null;
 let aim = null, tool = 'shot', lineV = false, sel = null, vertical = false, lastEvent = null, lastRule = null, lastTurn = null, over = false, boardUnsub = null;
+let vsShown = null;
 let lang = store.get('lang') || 0, muted = !!store.get('muted');
 const blank = () => ({ name: '', avatar: { color: 0, hat: 1, face: 0 }, stats: { games: 0, wins: 0, shots: 0, hits: 0, sunk: 0 } });
 let profile = Object.assign(blank(), store.get('profile'));
@@ -17,7 +18,7 @@ let setup = Object.assign({ mode: 'classic', bots: 1, teams: false }, store.get(
 
 const T = (k, ...a) => (window.I18N[k] ? window.I18N[k][lang] : k).replace(/\{(\d)\}/g, (_, i) => a[i]);
 const now = () => Date.now() + offset;
-const me = () => solo ? 'me' : user && user.uid;
+const me = () => solo ? solo.me || 'me' : user && user.uid;
 const clone = o => JSON.parse(JSON.stringify(o));
 const myName = () => profile.name || (user && user.displayName) || T('you');
 const pieceName = k => { const p = E.PIECES[k]; return T(p.t === 'ship' ? 's' + p.n : p.t); };
@@ -80,7 +81,7 @@ function modal(content, cls, auto) {
   modalBox.hidden = false; modalBox.onclick = e => e.target === modalBox && close();
   if (auto) modalT = setTimeout(close, auto);
 }
-const showRules = () => modal([el('h2', {}, T('rules')), [1, 2, 3, 4, 5, 6, 7].map(i => el('p', {}, T('r' + i)))]);
+const showRules = () => modal([el('h2', {}, T('rules')), [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => el('p', {}, T('r' + i)))]);
 
 function drawHeader() {
   const inGame = game && game.status !== 'over';
@@ -94,9 +95,13 @@ function drawHeader() {
 function redraw() {
   document.documentElement.lang = ['uz', 'ru', 'en'][lang]; document.title = T('title');
   drawHeader();
-  if (game) render(); else ({ home, bots: botsPage, friends: friendsPage, profile: profilePage }[page] || home)();
+  if (game) render(); else ({ home, bots: botsPage, pass: passPage, friends: friendsPage, profile: profilePage }[page] || home)();
 }
 function reset(name) {
+  document.getElementById('cover')?.remove();
+  if (ref && name !== 'room' && game && game.status === 'over') {    // tugagan xonadan chiqish
+    ref.off(); ref.child(`players/${user.uid}/left`).set(true); ref = null; store.set('room', null);
+  }
   if (boardUnsub) { boardUnsub(); boardUnsub = null; }
   page = name; game = null; solo = null; code = null; board = null;
   app.classList.remove('wide'); drawHeader();
@@ -108,11 +113,31 @@ function home() {
   show(el('div', { class: 'stack' },
     el('button', { class: 'big', onclick: botsPage }, el('b', {}, '🤖'), T('bots')),
     el('button', { class: 'big', onclick: friendsPage }, el('b', {}, '⚓'), T('friends')),
-    btn('🏆 ' + T('leaders'), leadersModal)));
+    btn('📱 ' + T('pass2'), passPage), btn('🏆 ' + T('leaders'), leadersModal)));
 }
 function modePicker(refresh) {
   return el('div', { class: 'row' }, ['classic', 'random'].map(m => el('button', { class: 'tile' + (setup.mode === m ? ' on' : ''),
     onclick: () => { setup.mode = m; store.set('setup', setup); refresh(); } }, (m === 'classic' ? '⚓ ' : '🎲 ') + T(m), el('small', {}, T(m + 'D')))));
+}
+function toggles(o, set) {
+  return el('div', { class: 'row' }, [['noMine', '💣', 'mine'], ['noPlane', '✈️', 'plane']].map(([k, i, t]) => btn(`${i} ${T(t)} ${o[k] ? '✗' : '✓'}`, () => set(k, !o[k]), o[k] ? '' : 'on')));
+}
+function passPage() {
+  reset('pass');
+  const set = (k, v) => { setup[k] = v; store.set('setup', setup); passPage(); };
+  show(el('h2', {}, '📱 ' + T('pass2')), el('div', { class: 'card' }, modePicker(passPage), toggles(setup, set), btn(T('play'), () => startSolo(true), 'primary')), btn(T('back'), home));
+}
+/* qurilmani uzatish: ekran yopiladi */
+function handover(u) {
+  if (solo.cover) return;
+  solo.cover = true; solo.boards[me()] = board;
+  const cover = el('div', { id: 'cover', style: 'position:fixed;inset:0;z-index:10;background:var(--paper);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px' },
+    el('h2', {}, `📱 ${T('give')}: ${game.players[u].name}`), btn(T('ready'), () => {
+      solo.me = u; solo.cover = false; board = solo.boards[u] || null; sel = null; tool = 'shot'; aim = null;
+      if (game.status === 'playing') game.deadline = now() + E.turnTime(game, TURN) * 1000;
+      cover.remove(); render();
+    }, 'primary'));
+  document.body.append(cover);
 }
 function botsPage() {
   reset('bots');
@@ -120,7 +145,7 @@ function botsPage() {
   show(el('h2', {}, '🤖 ' + T('bots')), el('div', { class: 'card' }, modePicker(botsPage),
     el('h3', {}, T('opp')), el('div', { class: 'row' }, [1, 2, 3].map(n => btn(String(n), () => set('bots', n), setup.bots === n ? 'on' : ''))),
     setup.bots === 3 && el('div', { class: 'row' }, btn(T('ffa'), () => set('teams', false), setup.teams ? '' : 'on'), btn(T('teams'), () => set('teams', true), setup.teams ? 'on' : '')),
-    el('div', { class: 'row' }, btn(T('play'), startSolo, 'primary'))), btn(T('back'), home));
+    toggles(setup, set), el('div', { class: 'row' }, btn(T('play'), () => startSolo(), 'primary'))), btn(T('back'), home));
 }
 function friendsPage() {
   reset('friends');
@@ -150,6 +175,41 @@ function loginCard() {
   return el('div', { class: 'card stack' }, nick, pass, btn(T('login'), () => go(false), 'primary'), btn(T('signup'), () => go(true)));
 }
 
+/* ---------- unvon va bezaklar ---------- */
+const RANKS = [0, 500, 1500, 3500, 7000, 12000];
+const BADGES = ['⚓', '🧭', '⭐', '🎖️', '💎', '👑'];
+const look = () => { const s = profile.stats; return { ...profile.avatar, pts: myPts(), ws: s.ws || 0, form5: s.form || '', games: s.games, wins: s.wins, sunk: s.sunk, best: s.best || 0 }; };
+const title = a => `${BADGES[rankOf(a.pts || 0)]} ${T('rank' + rankOf(a.pts || 0))}`;
+const fireTag = a => a.ws >= 3 ? ` 🔥${a.ws}` : '';
+const statRows = a => el('p', {}, title(a), el('br'), `${T('games')}: ${a.games || 0}, ${T('wins')}: ${a.wins || 0}, ${T('sunkN')}: ${a.sunk || 0}`, el('br'),
+  `${T('best')}: ${a.best || '—'}`, el('br'), a.form5 || '', fireTag(a), (a.sunk || 0) >= 100 ? [el('br'), '🌊 ' + T('genius')] : null);
+const playerModal = p => modal([ava(p.avatar), el('h2', {}, p.name), statRows(p.avatar)]);
+function versus(key) {
+  modal([el('h2', {}, 'VS'), el('div', { class: 'row' }, game.order.map(u => el('div', { class: 'tile' }, ava(game.players[u].avatar), el('h3', {}, game.players[u].name), statRows(game.players[u].avatar)))), game.first && el('h3', {}, `🪙 ${T('side' + game.toss)} → ${game.players[game.first].name}`), key && ruleCard(key, true)], 'alert', 4000);
+}
+function fillReveal() {
+  const box = document.getElementById('reveal');
+  if (!box) return;
+  box.replaceChildren(...game.order.filter(u => u !== me() && game.players[u]).map(u => {
+    const items = solo ? solo.boards[u].items : (game.reveal || {})[u];
+    return items && el('div', { class: 'panel side' }, el('h3', {}, game.players[u].name), grid({ items: Object.values(items), marks: (game.marks || {})[u], look: game.players[u].avatar }));
+  }).filter(Boolean));
+}
+const LOOKS = { skin: [0, 100, 300, 700, 1500], form: [0, 400, 1200], deco: [0, 200, 600, 2500] };
+const myPts = () => profile.stats.pts || 0;
+const rankOf = pts => RANKS.filter(n => pts >= n).length - 1;
+function rankCard() {
+  return el('div', { class: 'card' }, el('h3', {}, `${title(look())}, ${myPts()} ${T('pts')}`),
+    el('table', {}, RANKS.map((n, i) => el('tr', { class: i === rankOf(myPts()) ? 'me' : '' },
+      el('td', {}, (myPts() >= n ? '' : '🔒 ') + BADGES[i] + ' ' + T('rank' + i)), el('td', {}, `${n} ${T('pts')}`)))),
+    el('p', { class: 'muted' }, T('ptsHint')));
+}
+function looksCard() {
+  return el('div', { class: 'card' }, Object.entries(LOOKS).map(([k, costs]) => [el('h3', {}, T(k)), el('div', { class: 'fleet' }, costs.map((cost, v) =>
+    el('button', { class: (profile.avatar[k] || 0) === v ? 'on' : '', disabled: myPts() < cost, onclick: () => { profile.avatar[k] = v; saveProfile(); profilePage(); } },
+      el('span', { html: ART.ship(3, false, { ...profile.avatar, [k]: v }) }), myPts() < cost ? `🔒 ${cost}` : '✓')))]));
+}
+
 /* ---------- profil ---------- */
 function saveProfile() {
   store.set('profile', profile);
@@ -170,6 +230,9 @@ function profilePage() {
       el('h3', {}, T('hat')), opts('hat', 4), el('h3', {}, T('face')), opts('face', 4)),
     el('div', { class: 'card stats' }, [[T('games'), s.games], [T('wins'), s.wins], [T('acc'), (s.shots ? Math.round(100 * s.hits / s.shots) : 0) + '%'], [T('sunkN'), s.sunk]]
       .map(([t, v]) => el('div', {}, t, el('b', {}, String(v))))),
+    profile.stats.sunk >= 100 && el('div', { class: 'ruletag' }, '🌊 ' + T('genius')),
+    el('p', {}, `${T('best')}: ${s.best || '—'}`, el('br'), s.form || '', fireTag(look())),
+    rankCard(), looksCard(),
     el('div', { class: 'row' }, user && btn(T('logout'), async () => { await auth.signOut(); profile = blank(); store.set('profile', null); home(); }), btn(T('back'), home)));
 }
 
@@ -205,17 +268,25 @@ function liveBoard() {
 function leadersModal() { if (boardUnsub) boardUnsub(); modal(liveBoard()); }
 
 async function saveResult() {
+  if (solo?.pass) return;
   const uid = me(), p = game.players[uid], win = game.winners.includes(uid) ? 1 : 0, gid = game.id;
   if (store.get('counted') !== gid) {
     store.set('counted', gid);
     const s = profile.stats;
     s.games++; s.wins += win; s.shots += p.shots || 0; s.hits += p.hits || 0; s.sunk += p.sunk || 0;
+    if (!solo) { s.ws = win ? (s.ws || 0) + 1 : 0; s.form = [...(s.form || ''), win ? '✅' : '❌'].slice(-5).join(''); }
+    if (win && p.shots) s.best = Math.min(s.best || 999, p.shots);
     saveProfile();
   }
   if (solo) return;                                           // kompyuter bilan o'yinga reyting ochkosi yo'q
   const pts = E.points(game, uid);
+  await addPts(gid, pts, win);
+}
+async function addPts(gid, pts, win) {
+  const uid = me();
   const claim = await db.ref(`claimed/${uid}/${gid}`).transaction(v => v ? undefined : true);
   if (!claim.committed) return;
+  profile.stats.pts = myPts() + pts; saveProfile();
   for (const [per, key] of Object.entries(periods()))
     await db.ref(`scores/${per}/${key}/${uid}`).transaction(v => ({ name: myName(), avatar: profile.avatar, pts: ((v && v.pts) || 0) + pts, wins: ((v && v.wins) || 0) + win }));
 }
@@ -227,7 +298,7 @@ async function createRoom() {
     const c = String(1000 + Math.floor(Math.random() * 9000)), at = now();
     const r = await db.ref('rooms/' + c).transaction(v => {
       if (v && at - v.created < 3 * 3600e3) return;
-      return { created: at, host: user.uid, status: 'lobby', mode: setup.mode, teams: false, seed: at % 1e9, order: [user.uid], players: { [user.uid]: newPlayer(myName(), profile.avatar) } };
+      return { created: at, host: user.uid, status: 'lobby', mode: setup.mode, teams: false, seed: at % 1e9, order: [user.uid], players: { [user.uid]: newPlayer(myName(), look()) } };
     });
     if (r.committed) return enter(c);
   }
@@ -240,8 +311,8 @@ async function joinRoom(c) {
   const r = await db.ref('rooms/' + c).transaction(v => {
     if (!v) return v;
     if (v.players[user.uid]) return v;
-    if (v.status !== 'lobby' || v.order.length >= 4) return;
-    v.players[user.uid] = newPlayer(myName(), profile.avatar); v.order.push(user.uid);
+    if (v.status !== 'lobby' || v.order.length >= (v.fmt ? 8 : 4)) return;
+    v.players[user.uid] = newPlayer(myName(), look()); v.order.push(user.uid);
     return v;
   });
   if (!r.committed || !r.snapshot.exists()) return toast(T('full'));
@@ -256,6 +327,10 @@ async function enter(c) {
   ref.on('value', s => {
     const v = s.val();
     if (!v || !v.players || !v.players[user.uid]) return leaveLocal();
+    if (game && game.created !== v.created) {             // revansh boshlandi
+      if (boardUnsub) { boardUnsub(); boardUnsub = null; }
+      board = null; clearRun();
+    }
     if (val && val.created === v.created && !board) board = val.board;
     game = v; game.id = c + '-' + v.created;
     onChange();
@@ -272,7 +347,7 @@ async function leave() {
       delete v.players[uid]; v.order = v.order.filter(u => u !== uid);
       if (!v.order.length) return null;
       v.host = v.order[0];
-    } else if (v.status !== 'over') removePlayer(v, uid);
+    } else if (v.status !== 'over' && v.status !== 'tour') removePlayer(v, uid);
     return v;
   });
   leaveLocal();
@@ -283,24 +358,82 @@ function removePlayer(v, uid) {
   if (v.status === 'placing') maybeBegin(v);
 }
 function maybeBegin(v) {
-  if (v.status === 'placing' && v.order.filter(u => v.players[u].alive).every(u => v.players[u].ready)) E.start(v, now(), TURN);
+  if (v.status === 'placing' && v.order.filter(u => v.players[u].alive).every(u => v.players[u].ready)) {
+    if (v.order.length === 2) {                                   // tanga: kim boshlaydi
+      const pick = v.pick || { u: v.order[0], s: 0 }, toss = Math.random() < .5 ? 0 : 1;
+      v.toss = toss; v.first = toss === pick.s ? pick.u : v.order.find(u => u !== pick.u);
+    }
+    E.start(v, now(), TURN); v.deadline += 4000;
+  }
 }
 function change(fn) {
   if (solo) { fn(game); onChange(); return Promise.resolve(); }
   return ref.transaction(v => { if (!v) return v; fn(v); return v; });
 }
 
+function rematch() {
+  if (solo) return startSolo(solo.pass);
+  change(v => {
+    if (v.status !== 'over') return;
+    v.order = v.order.filter(u => v.players[u] && !v.players[u].left);
+    for (const u in v.players) if (!v.order.includes(u)) delete v.players[u];
+    for (const u of v.order) v.players[u] = newPlayer(v.players[u].name, v.players[u].avatar);
+    if (!v.order.includes(v.host)) v.host = v.order[0];
+    v.teams = !!v.teams && v.order.length === 4;
+    v.created = now(); v.seed = v.created % 1e9;
+    v.status = v.order.length > 1 ? 'placing' : 'lobby'; v.deadline = v.created + PLACE * 1000;
+    v.pick = v.first = v.reveal = v.marks = v.wrecks = v.event = v.out = v.winners = v.pending = v.rule = null;
+  });
+}
+
+/* ---------- turnir ---------- */
+function toHub() {
+  const hub = game.hub;
+  ref.off(); ref = null; enter(hub);
+}
+function report() {
+  const [, r, i] = game.id.split('-').map(Number), w = game.winners[0], hub = game.hub;
+  const left = (game.noPlane ? 7 : 8) - Object.values((game.wrecks || {})[w] || {}).filter(Boolean).length;
+  return db.ref('rooms/' + hub).transaction(v => { if (v && v.tour) TOUR.report(v, r, i, w, left); return v; });
+}
+async function playMatch(r, i) {
+  const hub = game, m = hub.tour.rounds[r][i], key = `${code}-${r}-${i}`, at = now(), hubCode = code;
+  await db.ref('rooms/' + key).transaction(v => {
+    if (v && v.parent === hub.created) return v;
+    const pl = u => newPlayer(hub.players[u].name, hub.players[u].avatar);
+    return { created: at, parent: hub.created, hub: hubCode, host: m.a, status: 'placing', mode: hub.mode, noMine: !!hub.noMine, noPlane: !!hub.noPlane, seed: at % 1e9, order: [m.a, m.b], players: { [m.a]: pl(m.a), [m.b]: pl(m.b) }, deadline: at + PLACE * 1000 };
+  });
+  ref.off(); ref = null; enter(key);
+}
+async function tourPrize() {
+  const place = TOUR.standings(game).findIndex(s => s.u === me());
+  if (place >= 0) await addPts('T' + game.id, TOUR.PRIZES[place] || 20, place ? 0 : 1);
+}
+function tourScreen() {
+  const t = game.tour, cur = TOUR.current(t), nm = u => game.players[u] ? game.players[u].name : '—';
+  const stage = (r, i) => game.fmt !== 'cup' ? `${T('round')} ${r + 1}` : t.rounds[r].length === 4 ? T('quarter') : t.rounds[r][0].bronzeRound ? T(i ? 'bronze' : 'final') : T('semi');
+  const mineAt = cur < 0 ? -1 : t.rounds[cur].findIndex(m => !m.w && (m.a === me() || m.b === me()));
+  show(el('h2', {}, '🏆 ' + T(game.fmt)),
+    mineAt >= 0 ? btn(`⚔ ${stage(cur, mineAt)}: ${T('play')}`, () => playMatch(cur, mineAt), 'primary') : cur >= 0 && el('p', {}, T('waitMatch')),
+    el('div', { class: 'card' }, el('h3', {}, T(cur < 0 ? 'results' : 'table')), el('table', {}, TOUR.standings(game).map((s, i) => el('tr', { class: s.u === me() ? 'me' : '' },
+      el('td', {}, ['🥇', '🥈', '🥉'][cur < 0 ? i : -1] || String(i + 1)), el('td', {}, nm(s.u), el('br'), el('small', {}, title(game.players[s.u].avatar))),
+      el('td', {}, cur < 0 ? `+${TOUR.PRIZES[i] || 20}` : `${s.pts} (${s.diff > 0 ? '+' : ''}${s.diff})`))))),
+    el('div', { class: 'card' }, t.rounds.map((round, r) => round.map((m, i) => el('p', {}, `${stage(r, i)}: ${m.w === m.a ? '✅ ' : ''}${nm(m.a)} – ${m.w && m.w === m.b ? '✅ ' : ''}${nm(m.b)}`)))),
+    btn(T('leave'), leave));
+}
+
 /* ---------- kompyuter ---------- */
-function startSolo() {
+function startSolo(pass) {
   reset('room'); clearRun();
-  solo = { boards: {}, wait: 0 };
-  const n = setup.bots;
-  game = { id: 'solo' + Date.now(), status: 'placing', mode: setup.mode, teams: n === 3 && setup.teams, seed: Date.now() % 1e9,
-    order: ['me'], players: { me: newPlayer(myName(), profile.avatar) }, deadline: now() + PLACE * 1000 };
-  for (let i = 1; i <= n; i++) {
+  solo = { boards: {}, wait: 0, pass: !!pass };
+  const n = pass ? 1 : setup.bots;
+  game = { id: 'solo' + Date.now(), status: 'placing', mode: setup.mode, noMine: !!setup.noMine, noPlane: !!setup.noPlane, teams: n === 3 && setup.teams, seed: Date.now() % 1e9,
+    order: ['me'], players: { me: newPlayer(myName(), look()) }, deadline: now() + PLACE * 1000 };
+  if (pass) { game.order.push('p2'); game.players.p2 = newPlayer(T('p2'), { color: 1 }); }
+  for (let i = 1; !pass && i <= n; i++) {
     const u = 'bot' + i;
     game.order.push(u); game.players[u] = { ...newPlayer('Robot ' + i, { color: i, hat: (i + 1) % 4, face: i }), ready: true };
-    solo.boards[u] = E.randomBoard();
+    solo.boards[u] = E.randomBoard(undefined, E.used(game));
   }
   onChange();
 }
@@ -325,7 +458,7 @@ function fire(shot) {
   }
   if (shot.type !== 'shot') play(shot.type === 'radar' ? 'radar' : 'rocket');
   if (solo) {
-    const b = shot.to === 'me' ? board : solo.boards[shot.to];
+    const b = shot.to === me() ? board : solo.boards[shot.to];
     const res = E.resolve(b, shot, (game.marks || {})[shot.to] || {});
     solo.wait = now() + 1100;
     return change(g => { E.spend(g, shot); E.apply(g, shot, res, now(), TURN); });
@@ -372,7 +505,7 @@ function spy() {
   if (game.status !== 'playing' || !count) return;
   const owners = solo ? game.order : [user.uid];
   for (const u of owners) {
-    const b = !solo || u === 'me' ? board : solo.boards[u];
+    const b = !solo || (!solo.pass && u === 'me') ? board : solo.boards[u];
     if (!b || b.spy === r.id || !game.players[u].alive) continue;
     b.spy = r.id;
     const marks = (game.marks || {})[u] || {};
@@ -393,13 +526,29 @@ function announce() {
   if (e.type === 'radar') { toast(mine ? T('foundMsg', e.found) : `${who} ${T('scanned')}`); return; }
   const sunk = e.sunk ? e.sunk.split(',').map(Number) : [];
   const [sound, text] = sunk.length ? ['sunk', T('sunkMsg', sunk.map(pieceName).join(', '))] : e.boom ? ['hit', T('boomMsg')]
-    : e.hit ? ['hit', T(mine && !E.rule(game).shots && E.rule(game).again !== false ? 'hit' : 'hitO')] : e.shielded ? ['radar', T('shieldMsg')] : ['miss', T('miss')];
+    : e.hit ? ['hit', T(mine && e.type === 'shot' && !E.rule(game).shots && E.rule(game).again !== false ? 'hit' : 'hitO')] : e.shielded ? ['radar', T('shieldMsg')] : ['miss', T('miss')];
   play(sound); toast(`${who} → ${where}: ${text}${e.drift ? ' · ' + T('drift') : ''}`);
+  if (e.bonus) setTimeout(() => toast(`🎁 ${who}: ${T('bonus', T(e.bonus))}`), 2700);
+  if (e.boom) setTimeout(() => mineBack(e), 0);
+  if ((sunk.length || e.boom) && navigator.vibrate) try { navigator.vibrate(200); } catch {}
   if (e.to === me() && (e.hit || e.boom)) { app.classList.add('shake'); setTimeout(() => app.classList.remove('shake'), 450); if (navigator.vibrate) try { navigator.vibrate(200); } catch {} }
+}
+/* minani bosgan o'yinchining xuddi shu katagi ochiladi */
+function mineBack(e) {
+  const b = e.from === me() ? board : solo && solo.boards[e.from];
+  if (!b) return;
+  const found = {};
+  for (const i of (e.cells || '').split(',')) {
+    if ((game.marks?.[e.to] || {})[i] !== 'boom' || (game.marks?.[e.from] || {})[i]) continue;
+    found[i] = b.items.some(s => s.t !== 'mine' && s.cells.includes(+i)) ? 'found' : 'miss';
+  }
+  if (Object.keys(found).length) change(v => { v.marks = v.marks || {}; v.marks[e.from] = Object.assign({}, v.marks[e.from], found); });
 }
 function announceRule() {
   const key = E.ruleKey(game);
-  if (game.status !== 'playing' || !key || game.rule.id === lastRule) return;
+  if (game.status !== 'playing') return;
+  if (!game.turnNo && !game.event && vsShown !== game.id) { vsShown = game.id; if (key) lastRule = game.rule.id; return versus(key); }
+  if (!key || game.rule.id === lastRule) return;
   lastRule = game.rule.id; tool = 'shot'; play('rule');
   modal(ruleCard(key, true), 'alert', 6000);
 }
@@ -418,9 +567,12 @@ function onChange() {
     const win = game.winners.includes(me());
     play(win ? 'win' : 'lose'); if (win) confetti();
     saveResult().catch(() => toast(T('netErr')));
-    drawHeader(); render(); return;
+    if (!solo && board) ref.child('reveal/' + me()).set(board.items);
+    if (game.hub) report().catch(() => toast(T('netErr')));
+    drawHeader(); render(); fillReveal(); return;
   }
-  if (over) return;                              // yakuniy oyna bir marta chiziladi, reyting jonli yangilanadi
+  if (game.status === 'tour' && TOUR.current(game.tour) === -1) tourPrize().catch(() => toast(T('netErr')));
+  if (over) return fillReveal();                              // yakuniy oyna bir marta chiziladi, reyting jonli yangilanadi
   drawHeader(); render(); answer(); spy();
 }
 function confetti() {
@@ -431,13 +583,13 @@ function confetti() {
 }
 
 /* ---------- doska ---------- */
-function pieceNode(s, cls) {
+function pieceNode(s, cls, look) {
   const cols = s.cells.map(i => i % 10), rows = s.cells.map(i => Math.floor(i / 10));
   const c = Math.min(...cols), r = Math.min(...rows), w = Math.max(...cols) - c + 1, h = Math.max(...rows) - r + 1;
-  const art = s.t === 'plane' ? ART.plane() : s.t === 'mine' ? ART.mine() : ART.ship(s.cells.length, h > 1);
+  const art = s.t === 'plane' ? ART.plane() : s.t === 'mine' ? ART.mine() : ART.ship(s.cells.length, h > 1, look);
   return el('div', { class: 'piece ' + cls, style: `grid-column:${c + 2}/span ${w};grid-row:${r + 2}/span ${h}`, html: art });
 }
-function grid({ items, wrecks, marks = {}, onCell, fresh = [], shield, selected, aimed = [] }) {
+function grid({ items, wrecks, marks = {}, onCell, fresh = [], shield, selected, aimed = [], look = profile.avatar }) {
   const g = el('div', { class: 'board' });
   const at = (r, c) => `grid-row:${r + 1};grid-column:${c + 1}`;
   g.append(el('div', { style: at(0, 0) }));
@@ -447,8 +599,8 @@ function grid({ items, wrecks, marks = {}, onCell, fresh = [], shield, selected,
     if (!c) g.append(el('div', { class: 'lab', style: at(r + 1, 0) }, String(r + 1)));
     g.append(el('button', { class: 'c', style: at(r + 1, c + 1), 'aria-label': E.name(i), 'data-i': i, onclick: onCell && (() => onCell(i)) }));
   }
-  for (const s of items || []) g.append(pieceNode(s, (shield === s.k ? 'shielded ' : '') + (selected === s.k ? 'sel' : '')));
-  for (const [k, cells] of Object.entries(wrecks || {})) if (cells && !items) g.append(pieceNode({ t: E.PIECES[k].t, cells: Object.values(cells) }, 'wreck'));
+  for (const s of items || []) g.append(pieceNode(s, (shield === s.k ? 'shielded ' : '') + (selected === s.k ? 'sel' : ''), look));
+  for (const [k, cells] of Object.entries(wrecks || {})) if (cells && !items) g.append(pieceNode({ t: E.PIECES[k].t, cells: Object.values(cells) }, 'wreck', look));
   for (const [i, m] of Object.entries(marks)) if (m) g.append(el('div', { class: `fx ${m}${fresh.includes(i) ? ' new' : ''}`, style: at(Math.floor(i / 10) + 1, i % 10 + 1) }));
   for (const i of aimed) g.append(el('div', { class: 'fx aim', style: at(Math.floor(i / 10) + 1, i % 10 + 1) }));
   return g;
@@ -456,8 +608,8 @@ function grid({ items, wrecks, marks = {}, onCell, fresh = [], shield, selected,
 
 /* ---------- joylash ---------- */
 function placing() {
-  if (!board) board = E.randomBoard();
-  const left = E.PIECES.map((p, k) => k).filter(k => !board.items.some(s => s.k === k));
+  if (!board) board = E.randomBoard(undefined, E.used(game));
+  const left = E.used(game).filter(k => !board.items.some(s => s.k === k));
   if (sel == null && left.length) sel = left[0];
   const put = (k, start, v) => {
     const others = board.items.filter(s => s.k !== k), cells = E.shape(E.PIECES[k], start, v);
@@ -482,13 +634,17 @@ function placing() {
     el('p', { class: 'muted' }, sel == null ? T('placeHint') : `${pieceName(sel)}. ${T('placeHint')}`),
     el('div', { class: 'row' }, btn(T('horiz'), () => orient(false), vertical ? '' : 'on'), btn(T('vert'), () => orient(true), vertical ? 'on' : '')),
     left.length > 0 && el('div', { class: 'fleet' }, left.map(k => el('button', { class: sel === k ? 'on' : '', onclick: () => { sel = k; render(); } }, el('span', { html: mini(k) }), pieceName(k)))),
-    el('div', { class: 'row' }, btn(T('auto'), () => { board = E.randomBoard(); sel = null; render(); }), btn(T('clear'), () => { board.items = []; sel = null; render(); })),
+    game.order.length === 2 && el('div', { class: 'row' }, '🪙', [0, 1].map(s => btn(T('side' + s), () => change(v => { if (!v.pick || v.pick.u === me()) v.pick = { u: me(), s }; }),
+      game.pick && (game.pick.u === me() ? game.pick.s : 1 - game.pick.s) === s ? 'on' : '', !!game.pick && game.pick.u !== me()))),
+    el('div', { class: 'row' }, btn(T('auto'), () => { board = E.randomBoard(undefined, E.used(game)); sel = null; render(); }), btn(T('clear'), () => { board.items = []; sel = null; render(); })),
     el('div', { class: 'row' }, btn('⚔ ' + T('ready'), ready, 'primary', left.length > 0), btn(T('leave'), leave)));
 }
 function ready() {
   board.hits = {}; saveBoard(); sel = null;
   const uid = me();
-  change(v => { if (v.status !== 'placing') return; v.players[uid].ready = true; maybeBegin(v); });
+  if (solo) solo.boards[uid] = board;
+  change(v => { if (v.status !== 'placing') return; if (!solo?.pass) v.players[uid].avatar = look(); v.players[uid].ready = true; maybeBegin(v); });
+  if (solo?.pass && game.status === 'placing') handover(uid === 'me' ? 'p2' : 'me');
 }
 
 /* ---------- ekranlar ---------- */
@@ -497,38 +653,51 @@ const teamClass = u => !game.teams ? '' : game.order.indexOf(u) % 2 ? ' tB' : ' 
 function playersRow() {
   return el('div', { class: 'row players' }, game.order.map(u => {
     const p = game.players[u];
-    return el('span', { class: (!p.alive ? 'out' : game.status === 'playing' && game.turn === u ? 'turn' : '') + teamClass(u) },
-      ava(p.avatar), (u === me() ? '⭐ ' : '') + p.name + (p.skip ? ' 💤' : ''));
+    return el('span', { onclick: () => playerModal(p), class: (!p.alive ? 'out' : game.status === 'playing' && game.turn === u ? 'turn' : '') + teamClass(u) },
+      ava(p.avatar), BADGES[rankOf(p.avatar.pts || 0)] + ' ' + (u === me() ? `${p.name} (${T('you')})` : p.name) + fireTag(p.avatar) + (p.skip ? ' 💤' : ''));
   }));
 }
 function lobby() {
   const host = game.host === me(), n = game.order.length;
   const setRoom = (k, v) => change(r => { r[k] = v; });
+  const opts = toggles(game, (k, v) => { if (host) setRoom(k, v); });
   show(el('h2', {}, T('code')), el('div', { class: 'code' }, code), el('p', { class: 'muted' }, T('share')), playersRow(),
-    el('div', { class: 'card' }, el('p', {}, (game.mode === 'random' ? '🎲 ' : '⚓ ') + T(game.mode)),
+    el('div', { class: 'card' }, el('p', {}, (game.mode === 'random' ? '🎲 ' : '⚓ ') + T(game.mode)), opts,
       host && el('div', { class: 'row' }, ['classic', 'random'].map(m => btn(T(m), () => setRoom('mode', m), game.mode === m ? 'on' : ''))),
-      n === 4 && el('div', { class: 'row' }, [false, true].map(t => btn(T(t ? 'teams' : 'ffa'), () => setRoom('teams', t), !!game.teams === t ? 'on' : '', !host))),
-      n === 4 && game.teams && el('p', {}, `🔵 ${T('teamA')}: ${game.players[game.order[0]].name} + ${game.players[game.order[2]].name}`, el('br'), `🔴 ${T('teamB')}: ${game.players[game.order[1]].name} + ${game.players[game.order[3]].name}`)),
-    el('div', { class: 'row' }, host ? btn(T('start'), () => change(v => { if (v.order.length > 1) { v.teams = v.teams && v.order.length === 4; v.status = 'placing'; v.deadline = now() + PLACE * 1000; } }), 'primary', n < 2)
+      host && el('div', { class: 'row' }, [null, 'cup', 'league'].map(f => btn(T(f || 'single'), () => setRoom('fmt', f), (game.fmt || null) === f ? 'on' : ''))),
+      game.fmt && el('p', { class: 'ruletag' }, `🏆 ${T(game.fmt)} · ${n}/8`),
+      !game.fmt && n === 4 && el('div', { class: 'row' }, [false, true].map(t => btn(T(t ? 'teams' : 'ffa'), () => setRoom('teams', t), !!game.teams === t ? 'on' : '', !host))),
+      !game.fmt && n === 4 && game.teams && el('p', {}, `🔵 ${T('teamA')}: ${game.players[game.order[0]].name} + ${game.players[game.order[2]].name}`, el('br'), `🔴 ${T('teamB')}: ${game.players[game.order[1]].name} + ${game.players[game.order[3]].name}`)),
+    el('div', { class: 'row' }, host ? btn(T('start'), () => change(v => { if (v.fmt) { if (v.order.length >= (v.fmt === 'cup' ? 4 : 3)) TOUR.start(v); } else if (v.order.length > 1 && v.order.length <= 4) { v.teams = v.teams && v.order.length === 4; v.status = 'placing'; v.deadline = now() + PLACE * 1000; } }), 'primary', game.fmt ? n < (game.fmt === 'cup' ? 4 : 3) : n < 2 || n > 4)
       : el('p', {}, T('waitHost')), btn(T('leave'), leave)));
+}
+function compare() {
+  const ps = game.order.map(u => game.players[u]).filter(Boolean);
+  const rows = [['name', p => p.name], ['shotsN', p => p.shots || 0], ['acc', p => (p.shots ? Math.round(100 * (p.hits || 0) / p.shots) : 0) + '%'], ['sunkN', p => p.sunk || 0],
+    ['longN', p => p.long || 0], ['timeN', p => (p.shots ? ((p.ms || 0) / p.shots / 1000).toFixed(1) : 0) + ' s'], ['mine', p => p.mines || 0]];
+  return el('div', { class: 'card', style: 'overflow-x:auto' }, el('table', {}, rows.map(([k, f]) => el('tr', {}, el('td', {}, T(k)), ps.map(p => el('td', {}, String(f(p))))))));
 }
 function ending() {
   app.classList.remove('wide');
   const win = game.winners.includes(me());
   const rank = [...game.winners, ...(game.out || []).slice().reverse().filter(u => !game.winners.includes(u))];
   if (boardUnsub) boardUnsub();
-  show(el('div', { class: 'trophy' }, win ? '🏆' : '🌊'), el('h2', {}, T(win ? 'win' : 'lose')),
+  show(el('div', { class: 'trophy' }, win ? '🏆' : '🌊'), el('h2', {}, solo?.pass ? `${T('win')} ${game.players[game.winners[0]].name}` : T(win ? 'win' : 'lose')),
+    compare(),
     el('div', { class: 'card' }, el('table', {}, rank.map((u, i) => game.players[u] && el('tr', { class: (u === me() ? 'me ' : '') + 'in', style: `animation-delay:${i * .25}s` },
       el('td', {}, game.winners.includes(u) ? '👑' : String(i + 1)), el('td', {}, ava(game.players[u].avatar), ' ' + game.players[u].name),
       el('td', {}, `🚢 ${game.players[u].sunk || 0}` + (solo ? '' : ` · +${E.points(game, u)}`)))))),
+    E.bigWin(game, me()) && el('div', { class: 'ruletag' }, '🏅 ' + T('big')),
+    el('div', { id: 'reveal', class: 'arena' }),
     online && user && liveBoard(),
-    btn(T('home'), () => solo ? home() : leaveLocal(), 'primary'));
+    game.hub ? btn('🏆 ' + T('toHub'), toHub, 'primary') : el('div', { class: 'row' }, btn('🔁 ' + T('rematch'), rematch, 'primary'), btn(T('home'), home)));
 }
 function render() {
   if (!game) return;
   if (game.status === 'lobby') return lobby();
   const uid = me(), self = game.players[uid];
   if (game.status === 'over') return ending();
+  if (game.status === 'tour') return tourScreen();
   if (game.status === 'placing') {
     if (!self.ready && self.alive) return placing();
     return show(el('h2', {}, T('waiting')), timerBar(), playersRow(), board && el('div', { class: 'panel', style: 'margin:auto' }, grid({ items: board.items })), el('div', { class: 'row' }, btn(T('leave'), leave)));
@@ -545,12 +714,12 @@ function render() {
   if (mine && !E.allowed(game, uid, tool)) tool = ['shot', ...E.ROCKETS].find(t => E.allowed(game, uid, t)) || 'shot';
   if (!mine || tool === 'shot' || tool === 'shield') aim = null;
   const aimed = aim == null ? [] : E.area({ type: tool, cell: aim, v: lineV });
-  const small = u => el('div', { class: 'panel side' }, el('h3', {}, ava(game.players[u].avatar), ' ' + game.players[u].name), grid({ marks: marks[u], wrecks: wrecks[u], fresh: fresh(u) }));
+  const small = u => el('div', { class: 'panel side' }, el('h3', {}, ava(game.players[u].avatar), ' ' + game.players[u].name), grid({ marks: marks[u], wrecks: wrecks[u], fresh: fresh(u), look: game.players[u].avatar }));
   show(playersRow(), timerBar(),
     key && el('button', { class: 'ruletag', onclick: () => modal(ruleCard(key), 'alert') }, `${ruleInfo(key).icon} ${ruleInfo(key).name}`),
     el('h2', {}, !self.alive ? T('watch') : mine ? (game.pending ? T('flying') : '🎯 ' + T('aim', game.players[to].name)) : T('thinking', game.players[game.turn].name)),
     el('div', { class: 'arena' },
-      to && el('div', { class: 'panel' }, el('h3', {}, ava(game.players[to].avatar), ' ' + game.players[to].name), grid({ marks: marks[to], wrecks: wrecks[to], onCell: onTarget, fresh: fresh(to), aimed }),
+      to && el('div', { class: 'panel' }, el('h3', {}, ava(game.players[to].avatar), ' ' + game.players[to].name), grid({ marks: marks[to], wrecks: wrecks[to], look: game.players[to].avatar, onCell: onTarget, fresh: fresh(to), aimed }),
         mine && tool !== 'shot' && tool !== 'shield' && el('div', { class: 'row' }, aim == null ? el('span', { class: 'muted' }, T('aimHint'))
           : [btn('🔥 ' + T('fire'), () => onTarget(aim), 'primary'), btn('✕', () => { aim = null; tool = 'shot'; render(); })]),
         el('div', { class: 'weapons' }, weapon('shot', '🎯'), weapon('radar', '📡'), weapon('square', '💥'), weapon('line', lineV ? '↕🚀' : '↔🚀'), weapon('cross', '✳️'), weapon('shield', '🛡'))),
@@ -568,10 +737,12 @@ setInterval(() => {
   if (bar) { bar.firstChild.style.width = Math.min(100, left / total / 10) + '%'; bar.classList.toggle('low', left < 8000); }
   const sec = Math.ceil(left / 1000), uid = me();
   if (game.status === 'playing' && game.turn === uid && sec <= 5 && sec > 0 && sec !== lastTick) { lastTick = sec; play('tick'); }
-  if (solo && game.status === 'playing' && game.turn !== 'me' && now() >= solo.wait + 500 && modalBox.hidden) return botMove();
+  if (solo?.cover) return;
+  if (solo?.pass && game.status === 'playing' && game.turn !== uid && now() >= solo.wait + 300) return handover(game.turn);
+  if (solo && !solo.pass && game.status === 'playing' && game.turn !== 'me' && now() >= solo.wait + 500 && modalBox.hidden) return botMove();
   if (game.status === 'placing') {
     if (left === 0 && game.players[uid].alive && !game.players[uid].ready) {
-      if (!board || board.items.length < E.PIECES.length) board = E.randomBoard();
+      if (!board || board.items.length < E.used(game).length) board = E.randomBoard(undefined, E.used(game));
       ready();
     } else if (!solo && now() > game.deadline + GRACE)
       change(v => { if (v.status === 'placing') v.order.filter(u => v.players[u].alive && !v.players[u].ready).forEach(u => removePlayer(v, u)); });
@@ -607,6 +778,8 @@ if (online) {
       const saved = (await db.ref('users/' + u.uid).once('value')).val();
       if (saved && saved.stats) profile = Object.assign(blank(), saved);
       else if (!profile.name) profile.name = u.displayName;
+      const total = (await db.ref(`scores/all/all/${u.uid}/pts`).once('value')).val() || 0;
+      profile.stats.pts = Math.max(myPts(), total);        // avvalgi ochkolar ham hisobga olinadi
       store.set('profile', profile);
     }
     if (game) return;
