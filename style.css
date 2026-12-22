@@ -1,0 +1,50 @@
+:root{--paper:#fbfaf3;--grid:#cfe0ee;--ink:#1d3f8f;--red:#c9302c;--pencil:#5b6270;--mark:#fff1a8;--cell:min(8.2vw,36px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;min-height:100vh;color:var(--ink);font:19px/1.35 'Patrick Hand',cursive;background-color:var(--paper);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:22px 22px}
+body::before{content:'';position:fixed;top:0;bottom:0;left:10px;width:2px;background:#e59a97;opacity:.7;pointer-events:none}
+header{display:flex;justify-content:space-between;align-items:center;max-width:460px;margin:0 auto;padding:10px 14px 0 22px}
+h1{font:36px Neucha,cursive;margin:0;transform:rotate(-2deg);text-decoration:underline wavy var(--red) 2px;text-underline-offset:7px}
+h2{font:26px Neucha,cursive;margin:14px 0 8px}
+main{max-width:460px;margin:0 auto;padding:8px 14px 40px 22px;text-align:center}
+button,input,select{font:inherit;color:var(--ink);background:#fff;border:2px solid var(--ink);border-radius:14px 4px 16px 5px/5px 15px 4px 14px;padding:9px 14px}
+button{cursor:pointer;box-shadow:2px 3px 0 rgba(29,63,143,.25)}
+button:active{transform:translate(2px,2px);box-shadow:none}
+button.primary{background:var(--ink);color:#fff}
+button.on{background:var(--mark)}
+button:disabled{opacity:.4;cursor:default}
+button.icon{padding:4px 10px}
+.stack{display:flex;flex-direction:column;gap:12px;margin-top:14px}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:8px 0}
+.card{background:rgba(255,255,255,.88);border:2px solid var(--ink);border-radius:6px 18px 5px 16px;padding:12px;margin:10px 0}
+.code{font:52px Neucha;letter-spacing:10px;color:var(--red)}
+.muted{color:var(--pencil);font-size:17px}
+.board{display:inline-grid;grid-template-columns:repeat(11,var(--cell));grid-auto-rows:var(--cell);background:rgba(255,255,255,.85);border:2px solid var(--ink);padding:0 3px 3px 0;touch-action:manipulation}
+.board.small{--cell:min(5.6vw,24px);font-size:14px}
+.lab{display:flex;align-items:center;justify-content:center;color:var(--pencil)}
+.c{border:1px solid #9bb8dc;display:flex;align-items:center;justify-content:center;position:relative;padding:0;border-radius:0;box-shadow:none;background:transparent;line-height:1}
+.c:active{transform:none}
+.c.ship{background:repeating-linear-gradient(45deg,#8fadde 0 3px,#dbe6f8 3px 6px);border:2px solid var(--ink)}
+.c.plane::after{content:'✈';position:absolute;font-size:80%}
+.c.mine::after{content:'💣';position:absolute;font-size:70%}
+.c.miss::before{content:'';width:22%;height:22%;border-radius:50%;background:var(--pencil)}
+.c.hit::before,.c.sunk::before{content:'✕';color:var(--red);font:bold calc(var(--cell)*.85) Neucha;z-index:1}
+.c.sunk{background-color:#f6c9c4;border-color:var(--red)}
+.c.boom::before{content:'💥';z-index:1}
+.c.new{animation:pop .5s ease-out}
+@keyframes pop{0%{transform:scale(2.2);opacity:.2}100%{transform:scale(1)}}
+.shake{animation:shake .4s}
+@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.timer{height:12px;border:2px solid var(--ink);border-radius:8px;overflow:hidden;background:#fff}
+.timer i{display:block;height:100%;background:var(--ink)}
+.timer.low i{background:var(--red)}
+.players span{border:2px solid var(--pencil);border-radius:12px;padding:2px 9px}
+.players .turn{background:var(--mark);border-color:var(--ink)}
+.players .out{text-decoration:line-through;opacity:.5}
+table{width:100%;border-collapse:collapse;text-align:left}
+td{border-bottom:1px dashed var(--pencil);padding:6px 4px}
+td:last-child{text-align:right}
+tr.me{background:var(--mark)}
+#toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,200px) rotate(-1deg);background:var(--mark);border:2px solid var(--ink);border-radius:12px;padding:10px 18px;transition:transform .25s;z-index:5;max-width:90vw;text-align:center}
+#toast.show{transform:translate(-50%,0) rotate(-1deg)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
