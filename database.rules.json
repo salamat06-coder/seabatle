@@ -1,6 +1,6 @@
 {
   "rules": {
-    "users": { "$uid": { ".read": "auth != null", ".write": "auth.uid === $uid" } },
+    "users": { "$uid": { ".read": "auth.uid === $uid", ".write": "auth.uid === $uid" } },
     "rooms": { "$code": { ".read": "auth != null", ".write": "auth != null" } },
     "boards": { "$code": { "$uid": { ".read": "auth.uid === $uid", ".write": "auth.uid === $uid" } } },
     "scores": {
