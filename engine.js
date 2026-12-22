@@ -28,16 +28,17 @@
     const busy = new Set(items.flatMap(s => s.cells));
     return !!cells && cells.every(i => around(i).every(j => !busy.has(j)));
   }
-  function randomBoard(rnd = Math.random) {
+  const used = game => PIECES.map((p, k) => k).filter(k => !(game.noMine && PIECES[k].t === 'mine') && !(game.noPlane && PIECES[k].t === 'plane'));
+  function randomBoard(rnd = Math.random, ks = used({})) {
     for (;;) {
       const items = [];
-      for (const k of [7, 0, 1, 2, 3, 4, 5, 6, 8]) {
+      for (const k of [7, 0, 1, 2, 3, 4, 5, 6, 8].filter(k => ks.includes(k))) {
         for (let n = 0; n < 200; n++) {
           const cells = shape(PIECES[k], Math.floor(rnd() * 100), rnd() < .5);
           if (fits(items, cells)) { items.push({ t: PIECES[k].t, k, cells }); break; }
         }
       }
-      if (items.length === PIECES.length) return { items, hits: {} };
+      if (items.length === ks.length) return { items, hits: {} };
     }
   }
   function area(shot) {
@@ -116,7 +117,7 @@
   const canPlay = (game, uid) => ['shot', ...ROCKETS].some(t => permits(game, t) && (t === 'shot' || game.players[uid].inv[t] > 0));
   function start(game, now, seconds) {
     game.status = 'playing'; game.turnNo = 0; game.shots = 0; game.rule = null;
-    game.turn = game.order.find(u => game.players[u].alive);
+    game.turn = game.players[game.first] && game.players[game.first].alive ? game.first : game.order.find(u => game.players[u].alive);
     if (game.mode === 'random') newRule(game);
     if (canPlay(game, game.turn)) game.deadline = now + turnTime(game, seconds) * 1000;
     else advance(game, now, seconds);
@@ -159,14 +160,25 @@
   }
   function apply(game, shot, res, now, seconds) {
     const from = game.players[shot.from];
+    from.ms = (from.ms || 0) + Math.max(0, turnTime(game, seconds) * 1000 - (game.deadline - now));
+    if (shot.type !== 'radar') { from.run = res.hit ? (from.run || 0) + 1 : 0; from.long = Math.max(from.long || 0, from.run); }
+    if (res.boom) from.mines = (from.mines || 0) + 1;
     game.marks = game.marks || {};
     game.marks[shot.to] = Object.assign({}, game.marks[shot.to], res.marks);
     game.wrecks = game.wrecks || {};
     if (res.sunk.length) game.wrecks[shot.to] = Object.assign({}, game.wrecks[shot.to], res.wrecks);
     game.pending = null;
+    let bonus = null;
+    if (shot.type !== 'radar') {
+      from.streak = res.hit ? (from.streak || 0) + res.sunk.length : 0;
+      if (from.streak >= 3) {
+        bonus = ROCKETS[hash(shot.cell + 100 * (game.turnNo || 0)) % 3];
+        from.inv[bonus] = (from.inv[bonus] || 0) + 1; from.streak -= 3;
+      }
+    }
     game.event = { id: shot.id, from: shot.from, to: shot.to, type: shot.type, cell: shot.cell, cells: Object.keys(res.marks).join(','),
-      hit: res.hit, boom: res.boom, shielded: res.shielded, sunk: res.sunk.join(','), found: res.found, drift: !!shot.drift };
-    if (shot.type === 'radar') { game.deadline = now + turnTime(game, seconds) * 1000; return; }
+      hit: res.hit, boom: res.boom, shielded: res.shielded, sunk: res.sunk.join(','), found: res.found, drift: !!shot.drift, bonus };
+    if (shot.type === 'radar') { advance(game, now, seconds); return; }
     from.shots = (from.shots || 0) + 1;
     if (res.hit) from.hits = (from.hits || 0) + 1;
     from.sunk = (from.sunk || 0) + res.sunk.length;
@@ -178,19 +190,21 @@
     let again = res.hit && !res.boom && r.again !== false;
     if (r.extra && game.shots === 1 && !res.boom) again = true;
     if (r.shots) again = game.shots < r.shots && !res.boom;
-    if (!canPlay(game, shot.from) || !from.alive) again = false;
+    if (shot.type !== 'shot' || !canPlay(game, shot.from) || !from.alive) again = false;
     if (again) game.deadline = now + turnTime(game, seconds) * 1000;
     else advance(game, now, seconds);
   }
+  const bigWin = (game, uid) => (game.winners || []).includes(uid) && Object.values((game.wrecks || {})[uid] || {}).filter(Boolean).length <= 1;
   function points(game, uid) {
     const bonus = 5 * ((game.players[uid] || {}).sunk || 0);
     const win = (game.winners || []).includes(uid);
+    if (bigWin(game, uid)) return 130 + bonus - (game.teams ? 20 : 0);
     if (game.teams) return (win ? 80 : 20) + bonus;
     if (win) return 100 + bonus;
     const all = (game.out || []), place = all.length - all.lastIndexOf(uid) + 1;
     return ([50, 25, 10][place - 2] || 10) + bonus;
   }
-  const api = { PIECES, ROCKETS, rule, turnTime, canPlay, LETTERS, name, hash, shape, around, fits, randomBoard, area, fired, resolve, enemies, target,
+  const api = { used, bigWin, PIECES, ROCKETS, rule, turnTime, canPlay, LETTERS, name, hash, shape, around, fits, randomBoard, area, fired, resolve, enemies, target,
     inventory, start, advance, eliminate, spend, allowed, apply, points, ruleKey };
   if (typeof module !== 'undefined') module.exports = api; else g.E = api;
 })(this);
