@@ -2,7 +2,8 @@
 (function (g) {
   const PIECES = [['ship', 4], ['ship', 3], ['ship', 3], ['ship', 2], ['ship', 2], ['ship', 1], ['ship', 1], ['plane', 5], ['mine', 1]]
     .map(([t, n]) => ({ t, n }));
-  const RULES = ['rockets', 'double', 'radar', 'spy', 'storm', 'plain', 'gift'];
+  const BOOK = (typeof module !== 'undefined' ? require('./rules.js') : g.RULES).RULEBOOK;
+  const KEYS = Object.keys(BOOK);
   const ROCKETS = ['square', 'line', 'cross'];
   const LETTERS = 'ABCDEFGHIJ';
   const rc = i => [Math.floor(i / 10), i % 10];
@@ -93,27 +94,32 @@
   }
   /* Aylana: har kim o'zidan keyingi tirik raqibga otadi */
   const target = (game, uid) => after(game, uid, u => enemies(game, uid, u));
-  const rockets = p => ROCKETS.reduce((n, k) => n + (p.inv[k] || 0), 0);
   const inventory = () => ({ radar: 2, square: 1, line: 1, cross: 1, shield: 1 });
 
   function newRule(game) {
-    let i = hash((game.seed || 1) + game.turnNo) % RULES.length;
-    if (game.rule && RULES[i] === game.rule.key) i = (i + 1) % RULES.length;
-    game.rule = { key: RULES[i], id: game.turnNo + 1 };
+    let i = hash((game.seed || 1) * 31 + game.turnNo) % KEYS.length;
+    if (game.rule && KEYS[i] === game.rule.key) i = (i + 1) % KEYS.length;
+    game.rule = { key: KEYS[i], id: game.turnNo + 1 };
+    const r = BOOK[KEYS[i]];
     for (const u of game.order) {
       const p = game.players[u];
       if (!p || !p.alive) continue;
-      if (game.rule.key === 'radar') p.inv.radar = 5;
-      if (game.rule.key === 'gift') { const k = ROCKETS[hash(game.turnNo + game.order.indexOf(u)) % 3]; p.inv[k] = (p.inv[k] || 0) + 1; }
+      for (const [k, n] of Object.entries(r.set || {})) p.inv[k] = Math.max(p.inv[k] || 0, n);
+      for (const [k, n] of Object.entries(r.add || {})) p.inv[k] = (p.inv[k] || 0) + n;
     }
   }
-  const ruleKey = game => game.mode === 'random' && game.rule ? game.rule.key : null;
+  const ruleKey = game => game.mode === 'random' && game.rule && BOOK[game.rule.key] ? game.rule.key : null;
+  const rule = game => BOOK[ruleKey(game)] || {};
+  const turnTime = (game, base = 30) => rule(game).time || base;
+  const permits = (game, type) => { const r = rule(game); return !(r.ban || []).includes(type) && (!r.only || type === 'shield' || r.only.includes(type)); };
+  /* Shu shartda o'yinchida otadigan narsa bormi */
+  const canPlay = (game, uid) => ['shot', ...ROCKETS].some(t => permits(game, t) && (t === 'shot' || game.players[uid].inv[t] > 0));
   function start(game, now, seconds) {
     game.status = 'playing'; game.turnNo = 0; game.shots = 0; game.rule = null;
     game.turn = game.order.find(u => game.players[u].alive);
     if (game.mode === 'random') newRule(game);
-    game.deadline = now + seconds * 1000;
-    if (ruleKey(game) === 'rockets' && !rockets(game.players[game.turn])) advance(game, now, seconds);
+    if (canPlay(game, game.turn)) game.deadline = now + turnTime(game, seconds) * 1000;
+    else advance(game, now, seconds);
   }
   function advance(game, now, seconds) {
     for (let k = 0; k < 40; k++) {
@@ -122,10 +128,10 @@
       if (game.mode === 'random' && game.turnNo % 3 === 0) newRule(game);
       const p = game.players[game.turn];
       if (p.skip) { p.skip = false; continue; }
-      if (ruleKey(game) === 'rockets' && !rockets(p)) continue;
+      if (!canPlay(game, game.turn)) continue;
       break;
     }
-    game.deadline = now + seconds * 1000;
+    game.deadline = now + turnTime(game, seconds) * 1000;
   }
   function eliminate(game, uid, now, seconds) {
     const p = game.players[uid];
@@ -149,11 +155,7 @@
     p.idle = 0;
   }
   function allowed(game, uid, type) {
-    const key = ruleKey(game), p = game.players[uid];
-    if (type !== 'shot' && !(p.inv[type] > 0)) return false;
-    if (key === 'rockets') return ROCKETS.includes(type) || type === 'shield';
-    if (key === 'plain') return type === 'shot';
-    return true;
+    return (type === 'shot' || game.players[uid].inv[type] > 0) && permits(game, type);
   }
   function apply(game, shot, res, now, seconds) {
     const from = game.players[shot.from];
@@ -164,7 +166,7 @@
     game.pending = null;
     game.event = { id: shot.id, from: shot.from, to: shot.to, type: shot.type, cell: shot.cell, cells: Object.keys(res.marks).join(','),
       hit: res.hit, boom: res.boom, shielded: res.shielded, sunk: res.sunk.join(','), found: res.found, drift: !!shot.drift };
-    if (shot.type === 'radar') { game.deadline = now + seconds * 1000; return; }
+    if (shot.type === 'radar') { game.deadline = now + turnTime(game, seconds) * 1000; return; }
     from.shots = (from.shots || 0) + 1;
     if (res.hit) from.hits = (from.hits || 0) + 1;
     from.sunk = (from.sunk || 0) + res.sunk.length;
@@ -172,10 +174,12 @@
     if (res.boom) from.skip = true;
     if (res.dead) eliminate(game, shot.to, now, seconds);
     if (game.status === 'over') return;
-    let again = res.hit && !res.boom;
-    if (ruleKey(game) === 'double') again = game.shots < 2 && !res.boom;
-    if (ruleKey(game) === 'rockets' && !rockets(from)) again = false;
-    if (again) game.deadline = now + seconds * 1000;
+    const r = rule(game);
+    let again = res.hit && !res.boom && r.again !== false;
+    if (r.extra && game.shots === 1 && !res.boom) again = true;
+    if (r.shots) again = game.shots < r.shots && !res.boom;
+    if (!canPlay(game, shot.from) || !from.alive) again = false;
+    if (again) game.deadline = now + turnTime(game, seconds) * 1000;
     else advance(game, now, seconds);
   }
   function points(game, uid) {
@@ -186,7 +190,7 @@
     const all = (game.out || []), place = all.length - all.lastIndexOf(uid) + 1;
     return ([50, 25, 10][place - 2] || 10) + bonus;
   }
-  const api = { PIECES, RULES, ROCKETS, LETTERS, name, hash, shape, around, fits, randomBoard, area, fired, resolve, enemies, target,
-    rockets, inventory, start, advance, eliminate, spend, allowed, apply, points, ruleKey };
+  const api = { PIECES, ROCKETS, rule, turnTime, canPlay, LETTERS, name, hash, shape, around, fits, randomBoard, area, fired, resolve, enemies, target,
+    inventory, start, advance, eliminate, spend, allowed, apply, points, ruleKey };
   if (typeof module !== 'undefined') module.exports = api; else g.E = api;
 })(this);
