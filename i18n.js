@@ -106,7 +106,7 @@ final:['Final','Финал','Final'], bronze:['3-o\'rin uchun','Матч за 3-
 waitMatch:['Boshqa o\'yinlar tugashini kuting','Ждём другие матчи','Waiting for other matches'],
 table:['Jadval','Таблица','Standings'], results:['Yakuniy o\'rinlar','Итоговые места','Final places'], toHub:['Turnirga qaytish','К турниру','Back to tournament'],
 pass2:['Bir qurilmada ikki kishi','Вдвоём на одном устройстве','Pass & Play'], p2:['2-o\'yinchi','Игрок 2','Player 2'],
-give:['Qurilmani uzating','Передайте устройство','Pass the device to'], wager:['Garov','Ставка','Wager'], frame:['Ramka','Рамка','Frame'], beast:['Avatar','Аватар','Avatar'],
+give:['Qurilmani uzating','Передайте устройство','Pass the device to'], top:['Naqsh','Узор','Pattern'], wager:['Garov','Ставка','Wager'], frame:['Ramka','Рамка','Frame'], beast:['Avatar','Аватар','Avatar'],
 side0:['Gerb','Орёл','Heads'], side1:['Raqam','Решка','Tails'],
 shotsN:['Jami zarba','Всего выстрелов','Total shots'], longN:['Ketma-ket tegish','Серия попаданий','Longest streak'], timeN:['O\'ylash vaqti','Время на ход','Avg. think time'],
 teamA:["Ko'k jamoa",'Синие','Blue team'], teamB:['Qizil jamoa','Красные','Red team']
