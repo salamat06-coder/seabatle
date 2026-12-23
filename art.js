@@ -2,21 +2,29 @@
 (() => {
   const svg = (box, body, cls) => `<svg class="${cls || ''}" viewBox="${box}" preserveAspectRatio="none" aria-hidden="true">${body}</svg>`;
   const S = 'stroke="#16306e" stroke-width="5" stroke-linejoin="round"';
-  function ship(n) {
-    const w = n * 100;
-    let d = `<path d="M6 50 Q30 14 70 14 H${w - 22} Q${w - 6} 18 ${w - 6} 50 Q${w - 6} 82 ${w - 22} 86 H70 Q30 86 6 50Z" fill="#8ea6c9" ${S}/>` +
-            `<path d="M34 50 Q48 30 72 30 H${w - 24} V70 H72 Q48 70 34 50Z" fill="#c9d6ea" stroke="#16306e" stroke-width="3"/>`;
+  const SKINS = [['#8ea6c9', '#c9d6ea'], ['#6f9a6a', '#bcd6ab'], ['#b5524c', '#efc0b4'], ['#d9a520', '#ffe89a'], ['#454b5e', '#8b93a8']];
+  function ship(n, look) {
+    const w = n * 100, [hull, deck] = SKINS[look.skin || 0];
+    let d = look.form ? (look.form === 1
+      ? `<path d="M4 50 L72 12 H${w - 8} V88 H72Z" fill="${hull}" ${S}/><path d="M36 50 L74 30 H${w - 24} V70 H74Z" fill="${deck}"/>`
+      : `<rect x="5" y="17" width="${w - 10}" height="66" rx="33" fill="${hull}" ${S}/><rect x="24" y="33" width="${w - 48}" height="34" rx="17" fill="${deck}"/>`)
+      : `<path d="M6 50 Q30 14 70 14 H${w - 22} Q${w - 6} 18 ${w - 6} 50 Q${w - 6} 82 ${w - 22} 86 H70 Q30 86 6 50Z" fill="${hull}" ${S}/>` +
+            `<path d="M34 50 Q48 30 72 30 H${w - 24} V70 H72 Q48 70 34 50Z" fill="${deck}" stroke="#16306e" stroke-width="3"/>`;
     if (n === 1) d += `<circle cx="56" cy="50" r="15" fill="#c9302c" ${S}/>`;
     else {
       d += `<rect x="${w / 2 - 28}" y="33" width="56" height="34" rx="8" fill="#fff" ${S}/><circle cx="${w / 2}" cy="50" r="10" fill="#c9302c"/>`;
       const guns = n === 2 ? [w - 48] : n === 3 ? [70, w - 62] : [72, 138, w - 66];
       for (const x of guns) d += `<path d="M${x} 46h34v8H${x}Z" fill="#16306e"/><circle cx="${x}" cy="50" r="13" fill="#5f7bab" ${S}/>`;
     }
+    const x = w - 34;
+    if (look.deco === 1) d += `<path d="M${x} 72V16l28 13-28 13" fill="#ffd23f" ${S}/>`;
+    if (look.deco === 2) d += `<path d="M${x - 8} 20v60M${x + 8} 20v60" stroke="#fff" stroke-width="7"/>`;
+    if (look.deco === 3) d += `<path d="M${x} 29l6 14 15 1-12 10 4 16-13-9-13 9 4-16-12-10 15-1Z" fill="#ffd23f" stroke="#16306e" stroke-width="3"/>`;
     return d;
   }
   window.ART = {
-    ship(n, vertical) {
-      return vertical ? svg(`0 0 100 ${n * 100}`, `<g transform="matrix(0 1 1 0 0 0)">${ship(n)}</g>`) : svg(`0 0 ${n * 100} 100`, ship(n));
+    ship(n, vertical, look = {}) {
+      return vertical ? svg(`0 0 100 ${n * 100}`, `<g transform="matrix(0 1 1 0 0 0)">${ship(n, look)}</g>`) : svg(`0 0 ${n * 100} 100`, ship(n, look));
     },
     plane: () => svg('0 0 300 300', `<path d="M150 8 Q172 20 172 70 V118 L290 150 V188 L172 176 L166 232 L202 262 V284 L150 270 L98 284 V262 L134 232 L128 176 L10 188 V150 L128 118 V70 Q128 20 150 8Z" fill="#aebfdc" ${S}/><ellipse cx="150" cy="70" rx="13" ry="24" fill="#4aa3df" ${S}/><circle cx="150" cy="150" r="17" fill="#c9302c" ${S}/><circle cx="60" cy="165" r="9" fill="#fff"/><circle cx="240" cy="165" r="9" fill="#fff"/>`),
     mine: () => svg('0 0 100 100', `<g stroke="#222" stroke-width="7" stroke-linecap="round"><path d="M50 8V92M8 50H92M20 20L80 80M80 20L20 80"/></g><circle cx="50" cy="50" r="27" fill="#3b3b46"/><circle cx="41" cy="41" r="7" fill="#fff" opacity=".7"/>`),
@@ -35,7 +43,7 @@
         '<path d="M10 36q40-44 80 0q-40-12-80 0z" fill="#222"/><circle cx="50" cy="22" r="6" fill="#fff"/>',
         '<path d="M28 36l-2-24 14 10 10-16 10 16 14-10-2 24z" fill="#ffd23f" stroke="#8a6a00" stroke-width="3"/>'
       ][a.hat == null ? 1 : a.hat];
-      return svg('0 0 100 100', `<circle cx="50" cy="50" r="48" fill="${col}"/><circle cx="50" cy="60" r="31" fill="#ffe0bd"/>${face}${hat}`, 'ava').replace('preserveAspectRatio="none"', '');
+      return svg('0 0 100 100', `<circle cx="50" cy="50" r="48" fill="${col}"/><circle cx="50" cy="60" r="31" fill="#ffe0bd"/>${face}${hat}${a.beast ? `<text x="50" y="82" font-size="64" text-anchor="middle">${['', '🐙', '🦈', '🐋'][a.beast]}</text>` : ''}${a.frame ? `<circle cx="50" cy="50" r="45" fill="none" stroke="${['', '#cd7f32', '#dfe6ee', '#ffd23f'][a.frame]}" stroke-width="9"/>` : ''}`, 'ava').replace('preserveAspectRatio="none"', '');
     }
   };
 })();
