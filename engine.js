@@ -1,15 +1,17 @@
 /* O'yin qoidalari (brauzer va node uchun) */
 (function (g) {
-  const PIECES = [['ship', 4], ['ship', 3], ['ship', 3], ['ship', 2], ['ship', 2], ['ship', 1], ['ship', 1], ['plane', 5], ['mine', 1]]
+  const PIECES = [['ship', 4], ['ship', 3], ['ship', 3], ['ship', 2], ['ship', 2], ['ship', 1], ['ship', 1], ['plane', 5], ['mine', 1], ['ship', 4], ['ship', 2]]
     .map(([t, n]) => ({ t, n }));
   const BOOK = (typeof module !== 'undefined' ? require('./rules.js') : g.RULES).RULEBOOK;
   const KEYS = Object.keys(BOOK);
   const ROCKETS = ['square', 'line', 'cross'];
-  const LETTERS = 'ABCDEFGHIJ';
-  const rc = i => [Math.floor(i / 10), i % 10];
-  const inside = (r, c) => r >= 0 && r < 10 && c >= 0 && c < 10;
-  const list = pts => pts.filter(p => inside(...p)).map(([r, c]) => r * 10 + c);
-  const name = i => LETTERS[i % 10] + (Math.floor(i / 10) + 1);
+  let N = 10;
+  const setSize = n => { N = n || 10; };
+  const LETTERS = 'ABCDEFGHIJKL';
+  const rc = i => [Math.floor(i / N), i % N];
+  const inside = (r, c) => r >= 0 && r < N && c >= 0 && c < N;
+  const list = pts => pts.filter(p => inside(...p)).map(([r, c]) => r * N + c);
+  const name = i => LETTERS[i % N] + (Math.floor(i / N) + 1);
   const hash = n => { let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); return (x ^ (x >>> 16)) >>> 0; };
 
   /* Samolyot "+" shaklida, markazi cells[0] */
@@ -28,13 +30,14 @@
     const busy = new Set(items.flatMap(s => s.cells));
     return !!cells && cells.every(i => around(i).every(j => !busy.has(j)));
   }
-  const used = game => PIECES.map((p, k) => k).filter(k => !(game.noMine && PIECES[k].t === 'mine') && !(game.noPlane && PIECES[k].t === 'plane'));
-  function randomBoard(rnd = Math.random, ks = used({})) {
+  const FLEETS = { 5: [3, 5], 8: [0, 1, 3, 5, 6, 7, 8], 10: [0, 1, 2, 3, 4, 5, 6, 7, 8], 12: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] };
+  const used = game => FLEETS[game.size || 10].filter(k => !(game.noMine && PIECES[k].t === 'mine') && !(game.noPlane && PIECES[k].t === 'plane'));
+  function randomBoard(rnd = Math.random, ks = used({ size: N })) {
     for (;;) {
       const items = [];
-      for (const k of [7, 0, 1, 2, 3, 4, 5, 6, 8].filter(k => ks.includes(k))) {
+      for (const k of [7, 0, 9, 1, 2, 3, 4, 10, 5, 6, 8].filter(k => ks.includes(k))) {
         for (let n = 0; n < 200; n++) {
-          const cells = shape(PIECES[k], Math.floor(rnd() * 100), rnd() < .5);
+          const cells = shape(PIECES[k], Math.floor(rnd() * N * N), rnd() < .5);
           if (fits(items, cells)) { items.push({ t: PIECES[k].t, k, cells }); break; }
         }
       }
@@ -44,9 +47,9 @@
   function area(shot) {
     const [r, c] = rc(shot.cell);
     if (shot.type === 'radar') return around(shot.cell);
-    if (shot.type === 'square') { const a = Math.min(r, 8), b = Math.min(c, 8); return list([[a, b], [a, b + 1], [a + 1, b], [a + 1, b + 1]]); }
+    if (shot.type === 'square') { const a = Math.min(r, N - 2), b = Math.min(c, N - 2); return list([[a, b], [a, b + 1], [a + 1, b], [a + 1, b + 1]]); }
     if (shot.type === 'line') {
-      const a = shot.v ? Math.min(r, 6) : r, b = shot.v ? c : Math.min(c, 6);
+      const a = shot.v ? Math.min(r, N - 4) : r, b = shot.v ? c : Math.min(c, N - 4);
       return list([0, 1, 2, 3].map(k => shot.v ? [a + k, b] : [a, b + k]));
     }
     if (shot.type === 'cross') return list([[r, c], [r - 1, c - 1], [r - 1, c + 1], [r + 1, c - 1], [r + 1, c + 1]]);
@@ -184,7 +187,7 @@
     from.sunk = (from.sunk || 0) + res.sunk.length;
     game.shots = (game.shots || 0) + 1;
     if (res.boom) from.skip = true;
-    if (res.dead) eliminate(game, shot.to, now, seconds);
+    if (res.dead || (game.size === 5 && res.sunk.length)) eliminate(game, shot.to, now, seconds);
     if (game.status === 'over') return;
     const r = rule(game);
     let again = res.hit && !res.boom && r.again !== false;
@@ -204,7 +207,7 @@
     const all = (game.out || []), place = all.length - all.lastIndexOf(uid) + 1;
     return ([50, 25, 10][place - 2] || 10) + bonus;
   }
-  const api = { used, bigWin, PIECES, ROCKETS, rule, turnTime, canPlay, LETTERS, name, hash, shape, around, fits, randomBoard, area, fired, resolve, enemies, target,
+  const api = { setSize, get N() { return N; }, used, bigWin, PIECES, ROCKETS, rule, turnTime, canPlay, LETTERS, name, hash, shape, around, fits, randomBoard, area, fired, resolve, enemies, target,
     inventory, start, advance, eliminate, spend, allowed, apply, points, ruleKey };
   if (typeof module !== 'undefined') module.exports = api; else g.E = api;
 })(this);
