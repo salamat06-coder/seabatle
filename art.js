@@ -12,6 +12,11 @@
             `<path d="M34 50 Q48 30 72 30 H${w - 24} V70 H72 Q48 70 34 50Z" fill="${deck}" stroke="#16306e" stroke-width="3"/>`;
     if (n === 1) d += `<circle cx="56" cy="50" r="15" fill="#c9302c" ${S}/>`;
     else {
+      const c = w / 2, line = 'stroke="#16306e" stroke-width="3"';
+      d += `<path d="M38 39H${w - 22}M38 61H${w - 22}" stroke="${hull}" stroke-width="3"/>`;
+      for (let x = 66; x < w - 20; x += 24) d += `<circle cx="${x}" cy="21" r="2" fill="#16306e"/><circle cx="${x}" cy="79" r="2" fill="#16306e"/>`;
+      d += `<path d="M${c - 46} 39L${c - 32} 23H${c + 32}L${c + 46} 39V61L${c + 32} 77H${c - 32}L${c - 46} 61Z" fill="${hull}" ${line}/>`;
+      for (const y of [28, 72]) d += `<ellipse cx="${c}" cy="${y}" rx="13" ry="4.5" fill="#fff" ${line}/><path d="M${c - 6} ${y - 4}v8M${c + 6} ${y - 4}v8" ${line}/>`;
       const m = w / 2, box = `<rect x="${m - 28}" y="33" width="56" height="34" rx="8" fill="#fff" ${S}/>`;
       d += [
         box + `<circle cx="${m}" cy="50" r="10" fill="#c9302c"/>`,
@@ -21,7 +26,10 @@
         `<path d="M${m} 24L${m + 26} 50L${m} 76L${m - 26} 50Z" fill="#ffd23f" ${S}/><path d="M${m} 38L${m + 12} 50L${m} 62L${m - 12} 50Z" fill="#4aa3df"/>`
       ][look.top || 0];
       const guns = n === 2 ? [w - 48] : n === 3 ? [70, w - 62] : [72, 138, w - 66];
-      for (const x of guns) d += `<path d="M${x} 46h34v8H${x}Z" fill="#16306e"/><circle cx="${x}" cy="50" r="13" fill="#5f7bab" ${S}/>`;
+      for (const x of guns) {
+        const k = x < w / 2 ? -1 : 1;
+        d += `<circle cx="${x}" cy="50" r="21" fill="${deck}" stroke="#16306e" stroke-width="3"/><path d="M${x} 44h${k * 31}M${x} 56h${k * 31}" stroke="#16306e" stroke-width="6" stroke-linecap="round"/><path d="M${x - 13} 41L${x - 6} 35H${x + 6}L${x + 13} 41V59L${x + 6} 65H${x - 6}L${x - 13} 59Z" fill="${hull}" stroke="#16306e" stroke-width="4"/><circle cx="${x}" cy="50" r="4" fill="#16306e"/>`;
+      }
     }
     const x = w - 34;
     if (look.deco === 1) d += `<path d="M${x} 72V16l28 13-28 13" fill="#ffd23f" ${S}/>`;
