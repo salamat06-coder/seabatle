@@ -205,7 +205,7 @@ function rankCard() {
     el('p', { class: 'muted' }, T('ptsHint')));
 }
 function looksCard() {
-  return el('div', { class: 'card' }, Object.entries(LOOKS).map(([k, costs]) => [el('h3', {}, T(k)), el('div', { class: 'fleet' }, costs.map((cost, v) =>
+  return el('div', { class: 'card looks' }, Object.entries(LOOKS).map(([k, costs]) => [el('h3', {}, T(k)), el('div', { class: 'fleet' }, costs.map((cost, v) =>
     el('button', { class: (profile.avatar[k] || 0) === v ? 'on' : '', disabled: myPts() < cost, onclick: () => { profile.avatar[k] = v; saveProfile(); profilePage(); } },
       el('span', { html: k === 'frame' || k === 'beast' ? ART.avatar({ ...profile.avatar, [k]: v }) : ART.ship(3, false, { ...profile.avatar, [k]: v }) }), myPts() < cost ? `🔒 ${cost}` : '✓')))]));
 }
