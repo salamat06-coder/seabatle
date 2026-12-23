@@ -120,7 +120,7 @@ function modePicker(refresh) {
     onclick: () => { setup.mode = m; store.set('setup', setup); refresh(); } }, (m === 'classic' ? '⚓ ' : '🎲 ') + T(m), el('small', {}, T(m + 'D')))));
 }
 function toggles(o, set) {
-  return el('div', { class: 'row' }, [['noMine', '💣', 'mine'], ['noPlane', '✈️', 'plane']].map(([k, i, t]) => btn(`${i} ${T(t)} ${o[k] ? '✗' : '✓'}`, () => set(k, !o[k]), o[k] ? '' : 'on')));
+  return el('div', { class: 'row' }, [5, 8, 10, 12].map(n => btn(n === 5 ? '⚡ 5×5' : `${n}×${n}`, () => set('size', n), (o.size || 10) === n ? 'on' : '')), [['noMine', '💣', 'mine'], ['noPlane', '✈️', 'plane']].map(([k, i, t]) => btn(`${i} ${T(t)} ${o[k] ? '✗' : '✓'}`, () => set(k, !o[k]), o[k] ? '' : 'on')));
 }
 function passPage() {
   reset('pass');
@@ -195,7 +195,7 @@ function fillReveal() {
     return items && el('div', { class: 'panel side' }, el('h3', {}, game.players[u].name), grid({ items: Object.values(items), marks: (game.marks || {})[u], look: game.players[u].avatar }));
   }).filter(Boolean));
 }
-const LOOKS = { skin: [0, 100, 300, 700, 1500], form: [0, 400, 1200], deco: [0, 200, 600, 2500] };
+const LOOKS = { skin: [0, 100, 300, 700, 1500], form: [0, 400, 1200], deco: [0, 200, 600, 2500], frame: [0, 300, 1000, 3000], beast: [0, 500, 1500, 4000] };
 const myPts = () => profile.stats.pts || 0;
 const rankOf = pts => RANKS.filter(n => pts >= n).length - 1;
 function rankCard() {
@@ -207,7 +207,7 @@ function rankCard() {
 function looksCard() {
   return el('div', { class: 'card' }, Object.entries(LOOKS).map(([k, costs]) => [el('h3', {}, T(k)), el('div', { class: 'fleet' }, costs.map((cost, v) =>
     el('button', { class: (profile.avatar[k] || 0) === v ? 'on' : '', disabled: myPts() < cost, onclick: () => { profile.avatar[k] = v; saveProfile(); profilePage(); } },
-      el('span', { html: ART.ship(3, false, { ...profile.avatar, [k]: v }) }), myPts() < cost ? `🔒 ${cost}` : '✓')))]));
+      el('span', { html: k === 'frame' || k === 'beast' ? ART.avatar({ ...profile.avatar, [k]: v }) : ART.ship(3, false, { ...profile.avatar, [k]: v }) }), myPts() < cost ? `🔒 ${cost}` : '✓')))]));
 }
 
 /* ---------- profil ---------- */
@@ -280,7 +280,8 @@ async function saveResult() {
   }
   if (solo) return;                                           // kompyuter bilan o'yinga reyting ochkosi yo'q
   const pts = E.points(game, uid);
-  await addPts(gid, pts, win);
+  const pot = Object.values(game.players).reduce((a, q) => a + (q.bet || 0), 0);
+  await addPts(gid, pts + (win ? Math.floor(pot / game.winners.length) : 0) - (p.bet || 0), win);
 }
 async function addPts(gid, pts, win) {
   const uid = me();
@@ -387,13 +388,24 @@ function rematch() {
 }
 
 /* ---------- turnir ---------- */
+function finishCheck(v) {
+  v.order = v.order.filter(u => v.ok[u]);
+  for (const u in v.players) if (!v.ok[u]) delete v.players[u];
+  if (!v.order.includes(v.host)) v.host = v.order[0];
+  if (v.order.length >= (v.fmt === 'cup' ? 4 : 3)) TOUR.start(v); else v.status = 'lobby';
+  v.ok = null;
+}
+function checkDone() {
+  if (game && game.status === 'check' && now() - game.checkAt >= 10000) change(v => { if (v.status === 'check') finishCheck(v); });
+}
 function toHub() {
   const hub = game.hub;
   ref.off(); ref = null; enter(hub);
 }
 function report() {
   const [, r, i] = game.id.split('-').map(Number), w = game.winners[0], hub = game.hub;
-  const left = (game.noPlane ? 7 : 8) - Object.values((game.wrecks || {})[w] || {}).filter(Boolean).length;
+  E.setSize(game.size);
+  const left = E.used(game).filter(k => E.PIECES[k].t !== 'mine').length - Object.values((game.wrecks || {})[w] || {}).filter(Boolean).length;
   return db.ref('rooms/' + hub).transaction(v => { if (v && v.tour) TOUR.report(v, r, i, w, left); return v; });
 }
 async function playMatch(r, i) {
@@ -401,7 +413,7 @@ async function playMatch(r, i) {
   await db.ref('rooms/' + key).transaction(v => {
     if (v && v.parent === hub.created) return v;
     const pl = u => newPlayer(hub.players[u].name, hub.players[u].avatar);
-    return { created: at, parent: hub.created, hub: hubCode, host: m.a, status: 'placing', mode: hub.mode, noMine: !!hub.noMine, noPlane: !!hub.noPlane, seed: at % 1e9, order: [m.a, m.b], players: { [m.a]: pl(m.a), [m.b]: pl(m.b) }, deadline: at + PLACE * 1000 };
+    return { created: at, parent: hub.created, hub: hubCode, size: hub.size || 10, host: m.a, status: 'placing', mode: hub.mode, noMine: !!hub.noMine, noPlane: !!hub.noPlane, seed: at % 1e9, order: [m.a, m.b], players: { [m.a]: pl(m.a), [m.b]: pl(m.b) }, deadline: at + PLACE * 1000 };
   });
   ref.off(); ref = null; enter(key);
 }
@@ -427,7 +439,8 @@ function startSolo(pass) {
   reset('room'); clearRun();
   solo = { boards: {}, wait: 0, pass: !!pass };
   const n = pass ? 1 : setup.bots;
-  game = { id: 'solo' + Date.now(), status: 'placing', mode: setup.mode, noMine: !!setup.noMine, noPlane: !!setup.noPlane, teams: n === 3 && setup.teams, seed: Date.now() % 1e9,
+  E.setSize(setup.size);
+  game = { id: 'solo' + Date.now(), status: 'placing', size: setup.size || 10, mode: setup.mode, noMine: !!setup.noMine, noPlane: !!setup.noPlane, teams: n === 3 && setup.teams, seed: Date.now() % 1e9,
     order: ['me'], players: { me: newPlayer(myName(), look()) }, deadline: now() + PLACE * 1000 };
   if (pass) { game.order.push('p2'); game.players.p2 = newPlayer(T('p2'), { color: 1 }); }
   for (let i = 1; !pass && i <= n; i++) {
@@ -440,9 +453,9 @@ function startSolo(pass) {
 const pickOne = a => a[Math.floor(Math.random() * a.length)];
 function botMove() {
   const bot = game.turn, to = E.target(game, bot);
-  const marks = (game.marks || {})[to] || {}, free = [...Array(100).keys()].filter(i => !E.fired(marks[i]));
+  const marks = (game.marks || {})[to] || {}, free = [...Array(E.N * E.N).keys()].filter(i => !E.fired(marks[i]));
   const found = free.filter(i => marks[i] === 'found');
-  const near = free.filter(i => [i - 10, i + 10, i % 10 ? i - 1 : -1, i % 10 < 9 ? i + 1 : -1].some(j => marks[j] === 'hit'));
+  const near = free.filter(i => [i - E.N, i + E.N, i % E.N ? i - 1 : -1, i % E.N < E.N - 1 ? i + 1 : -1].some(j => marks[j] === 'hit'));
   const cell = pickOne(found.length ? found : near.length ? near : free);
   const weapons = E.ROCKETS.filter(t => E.allowed(game, bot, t));
   const type = weapons.length && (!E.allowed(game, bot, 'shot') || Math.random() < .08) ? pickOne(weapons) : 'shot';
@@ -559,6 +572,7 @@ function ruleCard(key, isNew) {
 }
 
 function onChange() {
+  E.setSize(game.size);
   announce(); announceRule();
   if (game.status === 'playing' && game.turn === me() && lastTurn !== me()) play('turn');
   lastTurn = game.turn;
@@ -584,7 +598,7 @@ function confetti() {
 
 /* ---------- doska ---------- */
 function pieceNode(s, cls, look) {
-  const cols = s.cells.map(i => i % 10), rows = s.cells.map(i => Math.floor(i / 10));
+  const cols = s.cells.map(i => i % E.N), rows = s.cells.map(i => Math.floor(i / E.N));
   const c = Math.min(...cols), r = Math.min(...rows), w = Math.max(...cols) - c + 1, h = Math.max(...rows) - r + 1;
   const art = s.t === 'plane' ? ART.plane() : s.t === 'mine' ? ART.mine() : ART.ship(s.cells.length, h > 1, look);
   return el('div', { class: 'piece ' + cls, style: `grid-column:${c + 2}/span ${w};grid-row:${r + 2}/span ${h}`, html: art });
@@ -593,16 +607,17 @@ function grid({ items, wrecks, marks = {}, onCell, fresh = [], shield, selected,
   const g = el('div', { class: 'board' });
   const at = (r, c) => `grid-row:${r + 1};grid-column:${c + 1}`;
   g.append(el('div', { style: at(0, 0) }));
-  [...E.LETTERS].forEach((l, c) => g.append(el('div', { class: 'lab', style: at(0, c + 1) }, l)));
-  for (let i = 0; i < 100; i++) {
-    const r = Math.floor(i / 10), c = i % 10;
+  g.style.gridTemplateColumns = `.75fr repeat(${E.N},1fr)`; g.style.gridTemplateRows = `auto repeat(${E.N},auto)`;
+  [...E.LETTERS.slice(0, E.N)].forEach((l, c) => g.append(el('div', { class: 'lab', style: at(0, c + 1) }, l)));
+  for (let i = 0; i < E.N * E.N; i++) {
+    const r = Math.floor(i / E.N), c = i % E.N;
     if (!c) g.append(el('div', { class: 'lab', style: at(r + 1, 0) }, String(r + 1)));
     g.append(el('button', { class: 'c', style: at(r + 1, c + 1), 'aria-label': E.name(i), 'data-i': i, onclick: onCell && (() => onCell(i)) }));
   }
   for (const s of items || []) g.append(pieceNode(s, (shield === s.k ? 'shielded ' : '') + (selected === s.k ? 'sel' : ''), look));
   for (const [k, cells] of Object.entries(wrecks || {})) if (cells && !items) g.append(pieceNode({ t: E.PIECES[k].t, cells: Object.values(cells) }, 'wreck', look));
-  for (const [i, m] of Object.entries(marks)) if (m) g.append(el('div', { class: `fx ${m}${fresh.includes(i) ? ' new' : ''}`, style: at(Math.floor(i / 10) + 1, i % 10 + 1) }));
-  for (const i of aimed) g.append(el('div', { class: 'fx aim', style: at(Math.floor(i / 10) + 1, i % 10 + 1) }));
+  for (const [i, m] of Object.entries(marks)) if (m) g.append(el('div', { class: `fx ${m}${fresh.includes(i) ? ' new' : ''}`, style: at(Math.floor(i / E.N) + 1, i % E.N + 1) }));
+  for (const i of aimed) g.append(el('div', { class: 'fx aim', style: at(Math.floor(i / E.N) + 1, i % E.N + 1) }));
   return g;
 }
 
@@ -660,6 +675,7 @@ function playersRow() {
 function lobby() {
   const host = game.host === me(), n = game.order.length;
   const setRoom = (k, v) => change(r => { r[k] = v; });
+  const stake = !game.fmt && el('div', { class: 'row' }, T('wager'), [0, 50, 100, 200].map(x => btn(String(x), () => change(v => { v.players[me()].bet = x; }), (game.players[me()]?.bet || 0) === x ? 'on' : '', x > myPts())));
   const opts = toggles(game, (k, v) => { if (host) setRoom(k, v); });
   show(el('h2', {}, T('code')), el('div', { class: 'code' }, code), el('p', { class: 'muted' }, T('share')), playersRow(),
     el('div', { class: 'card' }, el('p', {}, (game.mode === 'random' ? '🎲 ' : '⚓ ') + T(game.mode)), opts,
@@ -668,7 +684,7 @@ function lobby() {
       game.fmt && el('p', { class: 'ruletag' }, `🏆 ${T(game.fmt)} · ${n}/8`),
       !game.fmt && n === 4 && el('div', { class: 'row' }, [false, true].map(t => btn(T(t ? 'teams' : 'ffa'), () => setRoom('teams', t), !!game.teams === t ? 'on' : '', !host))),
       !game.fmt && n === 4 && game.teams && el('p', {}, `🔵 ${T('teamA')}: ${game.players[game.order[0]].name} + ${game.players[game.order[2]].name}`, el('br'), `🔴 ${T('teamB')}: ${game.players[game.order[1]].name} + ${game.players[game.order[3]].name}`)),
-    el('div', { class: 'row' }, host ? btn(T('start'), () => change(v => { if (v.fmt) { if (v.order.length >= (v.fmt === 'cup' ? 4 : 3)) TOUR.start(v); } else if (v.order.length > 1 && v.order.length <= 4) { v.teams = v.teams && v.order.length === 4; v.status = 'placing'; v.deadline = now() + PLACE * 1000; } }), 'primary', game.fmt ? n < (game.fmt === 'cup' ? 4 : 3) : n < 2 || n > 4)
+    el('div', { class: 'row' }, host ? btn(T('start'), () => change(v => { if (v.fmt) { if (v.order.length >= (v.fmt === 'cup' ? 4 : 3)) { v.status = 'check'; v.ok = { [v.host]: true }; v.checkAt = now(); } } else if (v.order.length > 1 && v.order.length <= 4) { v.teams = v.teams && v.order.length === 4; v.status = 'placing'; v.deadline = now() + PLACE * 1000; } }), 'primary', game.fmt ? n < (game.fmt === 'cup' ? 4 : 3) : n < 2 || n > 4)
       : el('p', {}, T('waitHost')), btn(T('leave'), leave)));
 }
 function compare() {
@@ -698,6 +714,10 @@ function render() {
   const uid = me(), self = game.players[uid];
   if (game.status === 'over') return ending();
   if (game.status === 'tour') return tourScreen();
+  if (game.status === 'check') {
+    setTimeout(checkDone, 10500);
+    return show(el('h2', {}, `⏳ ${Object.keys(game.ok || {}).length}/${game.order.length}`), btn('✅ ' + T('ready'), () => change(v => { if (v.status === 'check') { v.ok[me()] = true; if (v.order.every(u => v.ok[u])) finishCheck(v); } }), 'primary big', !!(game.ok || {})[me()]));
+  }
   if (game.status === 'placing') {
     if (!self.ready && self.alive) return placing();
     return show(el('h2', {}, T('waiting')), timerBar(), playersRow(), board && el('div', { class: 'panel', style: 'margin:auto' }, grid({ items: board.items })), el('div', { class: 'row' }, btn(T('leave'), leave)));
