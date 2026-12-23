@@ -195,7 +195,7 @@ function fillReveal() {
     return items && el('div', { class: 'panel side' }, el('h3', {}, game.players[u].name), grid({ items: Object.values(items), marks: (game.marks || {})[u], look: game.players[u].avatar }));
   }).filter(Boolean));
 }
-const LOOKS = { skin: [0, 100, 300, 700, 1500], form: [0, 400, 1200], deco: [0, 200, 600, 2500], top: [0, 150, 400, 900, 2000], frame: [0, 300, 1000, 3000], beast: [0, 500, 1500, 4000] };
+const LOOKS = { skin: [0, 100, 300, 700, 1500], form: [0, 400, 1200], deco: [0, 200, 600, 2500], top: [0, 150, 400, 900, 2000], frame: [0, 300, 1000, 3000], beast: [0, 0, 200, 500, 1500, 2500, 4000] };
 const myPts = () => profile.stats.pts || 0;
 const rankOf = pts => RANKS.filter(n => pts >= n).length - 1;
 function rankCard() {
