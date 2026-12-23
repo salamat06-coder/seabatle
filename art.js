@@ -12,7 +12,14 @@
             `<path d="M34 50 Q48 30 72 30 H${w - 24} V70 H72 Q48 70 34 50Z" fill="${deck}" stroke="#16306e" stroke-width="3"/>`;
     if (n === 1) d += `<circle cx="56" cy="50" r="15" fill="#c9302c" ${S}/>`;
     else {
-      d += `<rect x="${w / 2 - 28}" y="33" width="56" height="34" rx="8" fill="#fff" ${S}/><circle cx="${w / 2}" cy="50" r="10" fill="#c9302c"/>`;
+      const m = w / 2, box = `<rect x="${m - 28}" y="33" width="56" height="34" rx="8" fill="#fff" ${S}/>`;
+      d += [
+        box + `<circle cx="${m}" cy="50" r="10" fill="#c9302c"/>`,
+        `<circle cx="${m}" cy="50" r="24" fill="#fff" ${S}/><circle cx="${m}" cy="50" r="13" fill="none" stroke="#2e9e5b" stroke-width="5"/><circle cx="${m}" cy="50" r="4" fill="#2e9e5b"/>`,
+        box + `<path d="M${m - 5} 37h10v8h8v10h-8v8h-10v-8h-8V45h8Z" fill="#c9302c"/>`,
+        `<circle cx="${m - 17}" cy="50" r="15" fill="#c9302c" ${S}/><circle cx="${m + 17}" cy="50" r="15" fill="#c9302c" ${S}/><circle cx="${m - 17}" cy="50" r="6" fill="#222"/><circle cx="${m + 17}" cy="50" r="6" fill="#222"/>`,
+        `<path d="M${m} 24L${m + 26} 50L${m} 76L${m - 26} 50Z" fill="#ffd23f" ${S}/><path d="M${m} 38L${m + 12} 50L${m} 62L${m - 12} 50Z" fill="#4aa3df"/>`
+      ][look.top || 0];
       const guns = n === 2 ? [w - 48] : n === 3 ? [70, w - 62] : [72, 138, w - 66];
       for (const x of guns) d += `<path d="M${x} 46h34v8H${x}Z" fill="#16306e"/><circle cx="${x}" cy="50" r="13" fill="#5f7bab" ${S}/>`;
     }
