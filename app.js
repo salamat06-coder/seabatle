@@ -176,7 +176,7 @@ function loginCard() {
 }
 
 /* ---------- unvon va bezaklar ---------- */
-const RANKS = [0, 500, 1500, 3500, 7000, 12000];
+const RANKS = [0, 500, 1200, 2500, 4000];
 const BADGES = ['⚓', '🧭', '⭐', '🎖️', '💎', '👑'];
 const look = () => { const s = profile.stats; return { ...profile.avatar, pts: myPts(), ws: s.ws || 0, form5: s.form || '', games: s.games, wins: s.wins, sunk: s.sunk, best: s.best || 0 }; };
 const title = a => `${BADGES[rankOf(a.pts || 0)]} ${T('rank' + rankOf(a.pts || 0))}`;
@@ -195,7 +195,7 @@ function fillReveal() {
     return items && el('div', { class: 'panel side' }, el('h3', {}, game.players[u].name), grid({ items: Object.values(items), marks: (game.marks || {})[u], look: game.players[u].avatar }));
   }).filter(Boolean));
 }
-const LOOKS = { skin: [0, 100, 300, 700, 1500], form: [0, 400, 1200], deco: [0, 200, 600, 2500], top: [0, 150, 400, 900, 2000], frame: [0, 300, 1000, 3000], beast: [0, 0, 200, 500, 1500, 2500, 4000] };
+const LOOKS = { skin: [0, 100, 300, 700, 1500], form: [0, 400, 1200], deco: [0, 200, 600, 2500], top: [0, 150, 400, 900, 2000], frame: [0, 500, 1200, 2500, 4000], beast: [0, 0, 500, 1200, 2500, 4000, 1500, 2500, 4000] };
 const myPts = () => profile.stats.pts || 0;
 const rankOf = pts => RANKS.filter(n => pts >= n).length - 1;
 function rankCard() {
@@ -206,8 +206,18 @@ function rankCard() {
 }
 function looksCard() {
   return el('div', { class: 'card looks' }, Object.entries(LOOKS).map(([k, costs]) => [el('h3', {}, T(k)), el('div', { class: 'fleet' }, costs.map((cost, v) =>
-    el('button', { class: (profile.avatar[k] || 0) === v ? 'on' : '', disabled: myPts() < cost, onclick: () => { profile.avatar[k] = v; saveProfile(); profilePage(); } },
+    el('button', { 'data-s': '★'.repeat(v + 1), class: (profile.avatar[k] || 0) === v ? 'on' : '', disabled: myPts() < cost, onclick: () => { profile.avatar[k] = v; saveProfile(); profilePage(); } },
       el('span', { html: k === 'frame' || k === 'beast' ? ART.avatar({ ...profile.avatar, [k]: v }) : ART.ship(3, false, { ...profile.avatar, [k]: v }) }), myPts() < cost ? `🔒 ${cost}` : '✓')))]));
+}
+
+/* maxsus ramkalar: [nom, ochilish sharti] */
+const SPECIAL = [['sp0', s => s.ny], ['sp1', s => s.sunk >= 50], ['sp2', s => s.cups], ['sp3', s => s.spring], ['sp4', s => s.bestWs >= 10], ['sp5', s => s.wins >= 50]];
+function specialCard() {
+  return el('div', { class: 'card looks' }, el('h3', {}, '⭐ ' + T('special')), el('div', { class: 'fleet' }, SPECIAL.map(([key, has], i) => {
+    const v = 5 + i, open = !!has(profile.stats);
+    return el('button', { class: profile.avatar.frame === v ? 'on' : '', disabled: !open, onclick: () => { profile.avatar.frame = v; saveProfile(); profilePage(); } },
+      el('span', { html: ART.avatar({ ...profile.avatar, frame: v }) }), el('br'), T(key), el('br'), open ? '✓' : '🔒 ' + T(key + 'D'));
+  })));
 }
 
 /* ---------- profil ---------- */
@@ -226,13 +236,12 @@ function profilePage() {
     el('div', { class: 'card' }, el('div', { class: 'bigava', html: ART.avatar(a) }),
       el('div', { class: 'row' }, name, btn(T('save'), () => { profile.name = name.value.trim(); saveProfile(); toast(T('saved')); }, 'primary')),
       el('h3', {}, T('color')), el('div', { class: 'row' }, ['#4a90d9', '#e2574c', '#3fae74', '#e9a23b', '#8e6bd0', '#2bb3b1'].map((c, i) =>
-        el('button', { class: 'swatch', style: `background:${c};border-width:${a.color === i ? 4 : 1}px`, 'aria-label': T('color') + ' ' + (i + 1), onclick: () => pick('color', i) }))),
-      el('h3', {}, T('hat')), opts('hat', 4), el('h3', {}, T('face')), opts('face', 4)),
+        el('button', { class: 'swatch', style: `background:${c};border-width:${a.color === i ? 4 : 1}px`, 'aria-label': T('color') + ' ' + (i + 1), onclick: () => pick('color', i) })))),
     el('div', { class: 'card stats' }, [[T('games'), s.games], [T('wins'), s.wins], [T('acc'), (s.shots ? Math.round(100 * s.hits / s.shots) : 0) + '%'], [T('sunkN'), s.sunk]]
       .map(([t, v]) => el('div', {}, t, el('b', {}, String(v))))),
     profile.stats.sunk >= 100 && el('div', { class: 'ruletag' }, '🌊 ' + T('genius')),
     el('p', {}, `${T('best')}: ${s.best || '—'}`, el('br'), s.form || '', fireTag(look())),
-    rankCard(), looksCard(),
+    rankCard(), looksCard(), specialCard(),
     el('div', { class: 'row' }, user && btn(T('logout'), async () => { await auth.signOut(); profile = blank(); store.set('profile', null); home(); }), btn(T('back'), home)));
 }
 
@@ -275,6 +284,10 @@ async function saveResult() {
     const s = profile.stats;
     s.games++; s.wins += win; s.shots += p.shots || 0; s.hits += p.hits || 0; s.sunk += p.sunk || 0;
     if (!solo) { s.ws = win ? (s.ws || 0) + 1 : 0; s.form = [...(s.form || ''), win ? '✅' : '❌'].slice(-5).join(''); }
+    const d = new Date(now()), mo = d.getMonth() + 1;
+    if ((mo === 12 && d.getDate() >= 20) || (mo === 1 && d.getDate() <= 15)) s.ny = 1;
+    if (mo === 3 || mo === 4) s.spring = 1;
+    s.bestWs = Math.max(s.bestWs || 0, s.ws || 0);
     if (win && p.shots) s.best = Math.min(s.best || 999, p.shots);
     saveProfile();
   }
@@ -419,6 +432,7 @@ async function playMatch(r, i) {
 }
 async function tourPrize() {
   const place = TOUR.standings(game).findIndex(s => s.u === me());
+  if (place === 0 && !profile.stats.cups) { profile.stats.cups = 1; saveProfile(); }
   if (place >= 0) await addPts('T' + game.id, TOUR.PRIZES[place] || 20, place ? 0 : 1);
 }
 function tourScreen() {
