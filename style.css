@@ -88,3 +88,9 @@ tr.in{animation:slide .45s ease-out backwards}
 #toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,250px);background:var(--mark);border:2px solid var(--ink);border-radius:12px;padding:9px 16px;transition:transform .25s;z-index:7;width:max-content;max-width:92vw;text-align:center}
 #toast.show{transform:translate(-50%,0)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* kema bezaklari kartalari */
+.looks .fleet{gap:10px}
+.looks .fleet button{width:148px;padding:10px 6px;font-size:15px;border-radius:12px}
+.looks .fleet svg{height:46px;filter:drop-shadow(0 4px 0 rgba(22,48,110,.18))}
+.looks .fleet button.on{background:radial-gradient(circle,#fff8d6,#ffdf7e);border-color:#b98a1f;outline:2px dashed #b98a1f;outline-offset:-7px}
+.looks .fleet button.on::before{content:'★ ★ ★';display:block;color:#d99a00;letter-spacing:2px}
