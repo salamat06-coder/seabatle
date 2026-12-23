@@ -88,6 +88,27 @@
     const leaves = (fill, line) => [-1, 1].map(side => around([20, 40, 60, 80, 100, 120, 140].map(d => 180 + side * d),
       `<ellipse cx="50" cy="-10" rx="5" ry="12" fill="${fill}" ${L(line, 1.5)} transform="rotate(${side * 40} 50 -10)"/>`)).join('');
     const stars = (y, c) => star(50, y, 1.3, c) + star(32, y - 3, .9, c) + star(68, y - 3, .9, c);
+    if (k >= 5) {
+      const box = (c, w, extra = '') => `<rect x="-8" y="-8" width="116" height="116" rx="12" fill="none" stroke="${c}" stroke-width="${w}" ${extra}/>`;
+      const frame = (d, c) => box(d, 16) + box(c, 11);
+      const dot = (x, y, r, c, o = '#16306e') => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}" ${L(o)}/>`;
+      const path = (d, c, o = '#16306e') => `<path d="${d}" fill="${c}" ${L(o)}/>`;
+      const flower = (x, y, r) => [0, 72, 144, 216, 288].map(a => `<ellipse cx="${x}" cy="${y - r}" rx="${r * .6}" ry="${r}" fill="#ff9ec4" ${L('#a8285f', 1.2)} transform="rotate(${a} ${x} ${y})"/>`).join('') + dot(x, y, r / 2.5, '#ffe36e', '#a8285f');
+      return [
+        () => frame('#2e6b3a', '#fff') + box('#d6323a', 11, 'stroke-dasharray="9 9"') + path('M-18-4q10-20 22-8q12-14 24-4q14-10 20 6q-30-4-66 6Z', '#fff', '#8ab4d8') +
+          path('M-14-2Q0-30 34-10L22 6Q4-6-14-2Z', '#d6323a') + dot(35, -9, 6, '#fff') + dot(100, 110, 12, '#fff') + dot(100, 92, 8, '#fff') + dot(97, 90, 1.5, '#222') + dot(104, 90, 1.5, '#222') + path('M93 84h14l-3-10h-8Z', '#222'),
+        () => frame('#3d220d', '#9a6432') + path('M10-2Q50-34 90-2Q50-12 10-2Z', '#1d1d24', '#ffd23f') + anchor(50, -11, '#ffd23f') +
+          dot(-6, 104, 12, '#f3ead2') + dot(-10, 102, 3, '#222') + dot(-2, 102, 3, '#222') + path('M86 100h32v18H86Z', '#8a5524') + path('M86 100q16-18 32 0Z', '#c98a43') + dot(102, 100, 4, '#ffd23f'),
+        () => leaves('#ffd23f', '#8a5a00') + band('#8a5a00', '#ffc21c') + path('M36-20H64Q64 0 50 2Q36 0 36-20ZM46 2h8v6h-8ZM40 8h20v5H40Z', '#ffd23f', '#8a5a00') +
+          path('M20 104L50 114L80 104L88 118L50 126L12 118Z', '#2a62c9') + star(50, 108, 1.4),
+        () => frame('#8f1f52', '#f06aa0') + flower(-6, -6, 9) + flower(14, -12, 6) + flower(106, -6, 8) + flower(-10, 62, 7) + flower(-4, 106, 10) + flower(20, 112, 6) +
+          path('M78 92q22-7 44 0v7q-22-5-44 0ZM85 101h30v5H85ZM88 99h6v24h-6ZM106 99h6v24h-6Z', '#d6323a'),
+        () => frame('#0b2f66', '#d9a520') + path('M-20 34Q-28-20 24-18L10-9L40-12Q34 6 14 4L22 10Q0 14-4 4Q-14 14-6 34Z', '#3b8fe0') + path('M-10-16l-10-6 16-1ZM6-18l0-4 10 4Z', '#e8f7ff') + dot(8, -7, 3, '#ffd23f') +
+          path('M-20 104q18-22 34-4q12-20 30 0q18-18 34 2q22-22 40-6q-6 28-30 26H6Q-18 122-20 104Z', '#2d8cff') + path('M0 108q10-10 22 0M56 110q12-10 26 0', 'none', '#e8f7ff'),
+        () => frame('#7a5200', '#f2b92c') + dot(50, -6, 15, '#2a62c9') + path('M41-15q10 2 7 8t-10 6M54-19q-3 8 7 9t0 12', 'none', '#7fd08a') +
+          `<ellipse cx="50" cy="-6" rx="30" ry="7" fill="none" ${L('#bfe6ff', 2.5)} transform="rotate(-16 50 -6)"/>` + path('M14 108H86L74 122H26ZM34 108v-8h12v-7h10v7h12v8Z', '#2b3446', '#bfe6ff')
+      ][k - 5]();
+    }
     if (k === 3) return leaves('#7fae4a', '#3d6420') + band('#8a6a12', '#f2cf55') + stars(-6, '#fff2a8') +
       `<path d="M18 102Q50 120 82 102L90 116L76 112Q50 126 24 112L10 116Z" fill="#1f3f7a" ${L('#f2cf55', 2)}/>` + stars(108, '#ffd23f');
     return [[20, -4, -45], [80, -4, 45]].map(([x, y, d]) => `<g transform="rotate(${d} ${x} ${y}) translate(${x} ${y}) scale(1.6)">${anchor(0, 0, '#c98a00')}</g>`).join('') +
